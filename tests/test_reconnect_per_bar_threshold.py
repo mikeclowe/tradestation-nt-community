@@ -15,7 +15,7 @@ import types
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
-from nautilus_trader.model.data import BarType
+from nautilus_trader.model import BarType
 
 from tradestation_nt_community.data import TradeStationDataClient
 
@@ -38,7 +38,7 @@ async def _run(ages_min: dict, max_age_secs: float = 1800, stale_only: bool = Tr
         _client=types.SimpleNamespace(_ensure_authenticated=AsyncMock()),
         _bar_subscriptions=dict(tasks),
         _last_bar_ts={bt: _iso_ago(m) for bt, m in ages_min.items() if m is not None},
-        _cache=types.SimpleNamespace(instrument=lambda iid: None),  # skip re-create
+        _instrument=lambda iid: None,  # skip re-create
         _log=MagicMock(),
         _loop=asyncio.get_running_loop(),
     )

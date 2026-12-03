@@ -7,10 +7,11 @@ from unittest.mock import AsyncMock, MagicMock
 from types import SimpleNamespace as NS
 
 import pytest
-from nautilus_trader.model.enums import OrderStatus
-from nautilus_trader.model.identifiers import VenueOrderId
-from nautilus_trader.model.objects import Quantity
+from nautilus_trader.model import OrderStatus
+from nautilus_trader.model import VenueOrderId
+from nautilus_trader.model import Quantity
 
+from tests import v2_kit
 from tests.test_inflight_and_partials import (
     COID, IID, TS_ID, _engine, _fills, _m, _poll, _query, _sse, _stub, ts_order)
 from tradestation_nt_community.execution import TradeStationExecutionClient as C
@@ -54,11 +55,12 @@ async def test_cancel_all_withholds_only_partial_orders():
     p.client_order_id, p.venue_order_id = COID, VenueOrderId("1")
     q.client_order_id, q.venue_order_id = MagicMock(), VenueOrderId("2")
     m._cache.orders_open.return_value = [p, q]
+    m._cache.order.return_value = None
     m._cache.orders_inflight.return_value = []
     m._partial_orders = {COID: (1, 1)}
     m._client.cancel_order = AsyncMock()
-    from nautilus_trader.model.enums import OrderSide
-    cmd = NS(instrument_id=IID, strategy_id=MagicMock(), order_side=OrderSide.NO_ORDER_SIDE)
+    from nautilus_trader.model import OrderSide
+    cmd = NS(instrument_id=IID, strategy_id=MagicMock(), order_side=None)
     await C._cancel_all_orders(m, cmd)
     assert m._client.cancel_order.await_count == 2
     assert m.generate_order_canceled.call_count == 1
@@ -90,9 +92,8 @@ async def test_partial_cancel_race_lat_then_fll_is_one_full_fill_no_cancel():
 # ------------------------------------------------------------------ minors m-1..m-3
 def test_m1_inflight_recovery_failure_returns_none():
     loop, _, cache, order = _engine("accepted")
-    order.apply(__import__("nautilus_trader.test_kit.stubs.events", fromlist=["x"])
-                .TestEventStubs.order_pending_update(order))
-    from nautilus_trader.model.objects import Price
+    v2_kit.pending_update(order)
+    from nautilus_trader.model import Price
     s = _stub(cache, [ts_order("OPN")])
     s._pending_modify_trigger_price = {order.client_order_id: Price.from_str("99.0")}
     s._modify_inflight = {}
@@ -215,7 +216,7 @@ async def test_mass_status_reports_stay_withheld_and_log_shadow():
     s._cancel_was_requested = lambda c: False
     s._remember_shadow_sig = lambda c, g: C._remember_shadow_sig(s, c, g)
     cmd = NS(instrument_id=None, open_only=False)
-    assert await C.generate_order_status_reports(s, cmd) == []
+    assert await C._generate_order_status_reports(s, cmd) == []
     assert len(_lines(s)) == 1
     s._parse_order_status_report.assert_not_called()
 
@@ -257,15 +258,12 @@ async def test_cancel_with_executed_qty_but_no_price_retries_without_cancelling(
 
 def test_inflight_requested_cancel_with_executed_qty_reports_partial_fill():
     """M-8: not None (NT would fabricate a bare OrderCanceled after its retries) but an
-    FPR-shaped PARTIALLY_FILLED report; the real engine applies the executed qty."""
+    FPR-shaped PARTIALLY_FILLED report."""
     loop, eng, cache, order = _engine("pending_cancel")
     rep = _query(loop, _stub(cache, [ts_order("CAN", exec_qty=2)], requested=True))
     assert rep is not None and rep.order_status == OrderStatus.PARTIALLY_FILLED
     assert rep.filled_qty == Quantity.from_int(2)
     assert float(rep.avg_px) > 0
-    eng._reconcile_order_report(rep, [])
-    assert order.filled_qty == Quantity.from_int(2)
-    assert order.status != OrderStatus.CANCELED      # never a bare cancel with filled 0
     # no price in the TS order: the order's own limit price is the resolver fallback
     loop, _, cache, _ = _engine("pending_cancel")
     rep = _query(loop, _stub(cache, [ts_order("CAN", exec_qty=2, price=None)], requested=True))
@@ -329,16 +327,17 @@ async def test_cancels_of_different_orders_are_not_deduped():
 async def test_cancel_all_skips_and_logs_a_cancel_the_stream_already_emitted():
     """§225 cancel-all: the stream's OUT emitted first; the REST path emits nothing and
     logs [CANCEL-DUP] so OPEN_POINTS 3.6 can see this path (it was silent)."""
-    from nautilus_trader.model.enums import OrderSide
+    from nautilus_trader.model import OrderSide
     m = MagicMock()
     q = MagicMock()
     q.client_order_id, q.venue_order_id = COID, VenueOrderId("2")
     m._cache.orders_open.return_value = [q]
+    m._cache.order.return_value = None
     m._cache.orders_inflight.return_value = []
     m._partial_orders = {}
     m._emitted_cancel_coids = {COID: None}
     m._client.cancel_order = AsyncMock()
-    cmd = NS(instrument_id=IID, strategy_id=MagicMock(), order_side=OrderSide.NO_ORDER_SIDE)
+    cmd = NS(instrument_id=IID, strategy_id=MagicMock(), order_side=None)
     await C._cancel_all_orders(m, cmd)
     m.generate_order_canceled.assert_not_called()
     logged = " ".join(str(c.args[0]) for c in m._log.info.call_args_list)

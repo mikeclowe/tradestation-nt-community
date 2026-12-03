@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from tradestation_nt_community.constants import TRADESTATION_VENUE
-from nautilus_trader.model.identifiers import InstrumentId
-from nautilus_trader.model.identifiers import Symbol
+from nautilus_trader.model import InstrumentId
+from nautilus_trader.model import Symbol
 
 
 # Load sample data from resources
@@ -335,8 +335,8 @@ async def test_load_option_contract_parses_correctly(
     The mock HTTP client routes OCC-format symbols (containing a space) to
     the symbol_detail_option.json fixture.
     """
-    from nautilus_trader.model.instruments import OptionContract
-    from nautilus_trader.model.enums import OptionKind
+    from nautilus_trader.model import OptionContract
+    from nautilus_trader.model import OptionKind
 
     OPTION_RESPONSE = load_sample_data("symbol_detail_option.json")
     mock_http_client.get_symbol_details.return_value = OPTION_RESPONSE

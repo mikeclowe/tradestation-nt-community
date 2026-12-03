@@ -19,21 +19,21 @@ from tradestation_nt_community.parsing.execution import (
     _group_type_for_order_list,
     convert_order_list_to_ts_group,
 )
-from nautilus_trader.model.enums import (
+from nautilus_trader.model import (
     ContingencyType,
     OrderSide,
     TimeInForce,
     TriggerType,
 )
-from nautilus_trader.model.identifiers import (
+from nautilus_trader.model import (
     ClientOrderId,
     InstrumentId,
     OrderListId,
     StrategyId,
     TraderId,
 )
-from nautilus_trader.model.objects import Price, Quantity
-from nautilus_trader.core.uuid import UUID4
+from nautilus_trader.model import Price, Quantity
+from nautilus_trader.core import UUID4
 
 
 _RESOURCES = Path(__file__).parent / "resources"
@@ -49,7 +49,7 @@ def _limit_order(coid: str, side: OrderSide, price: float,
                  contingency: ContingencyType = ContingencyType.OCO,
                  order_list_id: str = "OL-001",
                  linked: list[str] | None = None):
-    from nautilus_trader.model.orders import LimitOrder
+    from tests.v2_kit import LimitOrder
     return LimitOrder(
         trader_id=TraderId("T-001"), strategy_id=StrategyId("S-001"),
         instrument_id=_INSTRUMENT_ID,
@@ -69,7 +69,7 @@ def _market_order(coid: str, side: OrderSide,
                   contingency: ContingencyType = ContingencyType.OTO,
                   order_list_id: str = "OL-001",
                   linked: list[str] | None = None):
-    from nautilus_trader.model.orders import MarketOrder
+    from tests.v2_kit import MarketOrder
     return MarketOrder(
         trader_id=TraderId("T-001"), strategy_id=StrategyId("S-001"),
         instrument_id=_INSTRUMENT_ID,
@@ -88,7 +88,7 @@ def _stop_order(coid: str, side: OrderSide, stop_price: float,
                 contingency: ContingencyType = ContingencyType.OCO,
                 order_list_id: str = "OL-001",
                 linked: list[str] | None = None):
-    from nautilus_trader.model.orders import StopMarketOrder
+    from tests.v2_kit import StopMarketOrder
     return StopMarketOrder(
         trader_id=TraderId("T-001"), strategy_id=StrategyId("S-001"),
         instrument_id=_INSTRUMENT_ID,

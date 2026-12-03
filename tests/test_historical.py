@@ -12,8 +12,8 @@ from tradestation_nt_community.historical.client import (
     _MIN_BARS,
     _MAX_BARS_PER_REQUEST,
 )
-from nautilus_trader.model.data import BarSpecification, BarType
-from nautilus_trader.model.enums import AggregationSource, BarAggregation, PriceType
+from nautilus_trader.model import BarSpecification, BarType
+from nautilus_trader.model import AggregationSource, BarAggregation, PriceType
 from tests.mock_http_client import MockTradeStationHttpClient
 from tests.test_kit import TSTestInstrumentStubs
 
@@ -24,7 +24,7 @@ def _make_bar_type(
     spec = BarSpecification(step=step, aggregation=agg, price_type=PriceType.LAST)
     return BarType(
         instrument_id=instrument.id,
-        bar_spec=spec,
+        spec=spec,
         aggregation_source=AggregationSource.EXTERNAL,
     )
 
@@ -111,7 +111,7 @@ class TestTradeStationHistoricalClient:
     @pytest.mark.asyncio
     async def test_returns_bar_objects(self, historical_client, instrument):
         """get_bars returns a list of Bar objects from the fixture."""
-        from nautilus_trader.model.data import Bar
+        from nautilus_trader.model import Bar
         bar_type = _make_bar_type(instrument, 1)
         bars = await historical_client.get_bars(bar_type=bar_type, instrument=instrument)
         assert len(bars) == 3

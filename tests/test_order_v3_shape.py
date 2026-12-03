@@ -15,8 +15,8 @@ import logging
 
 import pytest
 
-from nautilus_trader.model.enums import OrderSide, OrderStatus, OrderType, TimeInForce, TriggerType
-from nautilus_trader.model.identifiers import AccountId, ClientOrderId, InstrumentId
+from nautilus_trader.model import OrderSide, OrderStatus, OrderType, TimeInForce, TriggerType
+from nautilus_trader.model import AccountId, ClientOrderId, InstrumentId
 
 from tradestation_nt_community.parsing.execution import (
     parse_fill_report,

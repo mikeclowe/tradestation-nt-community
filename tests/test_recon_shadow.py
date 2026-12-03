@@ -27,7 +27,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from tradestation_nt_community.execution import TradeStationExecutionClient
-from nautilus_trader.model.identifiers import ClientOrderId
+from nautilus_trader.model import ClientOrderId
 
 
 _RESOURCES = Path(__file__).parent / "resources"
@@ -69,7 +69,7 @@ def _make_stub(orders: list[dict]) -> MagicMock:
     stub._parse_order_status_report = MagicMock(return_value=None)
 
     # _parse_order_status is used by open_only filter — return a real enum value
-    from nautilus_trader.model.enums import OrderStatus
+    from nautilus_trader.model import OrderStatus
     stub._parse_order_status = MagicMock(return_value=OrderStatus.SUBMITTED)
 
     # real own-order guard bound to the stub (cache.order -> None => not own)
@@ -110,7 +110,7 @@ class TestReconShadowLogging:
         stub = _make_stub(orders)
         cmd = _make_command()
 
-        await TradeStationExecutionClient.generate_order_status_reports(stub, cmd)
+        await TradeStationExecutionClient._generate_order_status_reports(stub, cmd)
 
         shadow_calls = _shadow_log_calls(stub)
         assert len(shadow_calls) == 1, (
@@ -130,7 +130,7 @@ class TestReconShadowLogging:
         stub = _make_stub(orders)
         cmd = _make_command()
 
-        await TradeStationExecutionClient.generate_order_status_reports(stub, cmd)
+        await TradeStationExecutionClient._generate_order_status_reports(stub, cmd)
 
         shadow_calls = _shadow_log_calls(stub)
         for call_str in shadow_calls:
@@ -145,7 +145,7 @@ class TestReconShadowLogging:
         stub = _make_stub(orders)
         cmd = _make_command()
 
-        await TradeStationExecutionClient.generate_order_status_reports(stub, cmd)
+        await TradeStationExecutionClient._generate_order_status_reports(stub, cmd)
 
         shadow_calls = _shadow_log_calls(stub)
         assert shadow_calls, "Expected at least one [RECON-SHADOW] call"
@@ -172,7 +172,7 @@ class TestReconShadowLogging:
         orders = _load_orders_external()
         stub = _make_stub(orders)
         # _parse_order_status must return FILLED for the FLL order so the filter drops it
-        from nautilus_trader.model.enums import OrderStatus
+        from nautilus_trader.model import OrderStatus
         def _status_side_effect(status_str: str) -> OrderStatus:
             if status_str == "FLL":
                 return OrderStatus.FILLED
@@ -181,7 +181,7 @@ class TestReconShadowLogging:
 
         cmd = _make_command(open_only=True)
 
-        await TradeStationExecutionClient.generate_order_status_reports(stub, cmd)
+        await TradeStationExecutionClient._generate_order_status_reports(stub, cmd)
 
         shadow_calls = _shadow_log_calls(stub)
         assert len(shadow_calls) == 1, (
@@ -201,6 +201,6 @@ class TestReconShadowLogging:
         stub._check_order_statuses = AsyncMock()
         cmd = _make_command()
 
-        await TradeStationExecutionClient.generate_order_status_reports(stub, cmd)
+        await TradeStationExecutionClient._generate_order_status_reports(stub, cmd)
 
         stub._check_order_statuses.assert_not_called()

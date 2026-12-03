@@ -18,32 +18,38 @@ Run:
     python tradestation_example.py
 """
 
-import asyncio
-
 from tradestation_nt_community.config import (
     TradeStationDataClientConfig,
-    TradeStationExecClientConfig,
+    TradeStationExecutionClientConfig,
 )
 from tradestation_nt_community.factories import (
-    TradeStationLiveDataClientFactory,
-    TradeStationLiveExecClientFactory,
+    TradeStationDataClientFactory,
+    TradeStationExecutionClientFactory,
 )
-from nautilus_trader.config import LiveExecEngineConfig
-from nautilus_trader.live.node import TradingNode, TradingNodeConfig
-from nautilus_trader.model.data import Bar, BarType
-from nautilus_trader.model.identifiers import InstrumentId, TraderId
-from nautilus_trader.trading.config import StrategyConfig
-from nautilus_trader.trading.strategy import Strategy
+from nautilus_trader.config import LiveExecutionEngineConfig, LiveNodeConfig, LoggerConfig
+from nautilus_trader.common import LogLevel
+from nautilus_trader.live import LiveNode, LiveNodeBuilder
+from nautilus_trader.model import Bar, BarType
+from nautilus_trader.model import InstrumentId, StrategyId, TraderId
+from nautilus_trader.trading import StrategyConfig
+from nautilus_trader.trading import Strategy
 
+
+
+class PrintBarsConfig(StrategyConfig):
+    def __init__(self, *, instrument_id: InstrumentId, bar_type: BarType, **_kwargs):
+        super().__init__()
+        self.instrument_id = instrument_id
+        self.bar_type = bar_type
 
 
 class PrintBarsStrategy(Strategy):
     """Minimal strategy — subscribes to bars and prints them."""
 
-    def __init__(self, instrument_id: InstrumentId, bar_type: BarType):
-        super().__init__(config=StrategyConfig(strategy_id="PRINT-BARS"))
-        self.instrument_id = instrument_id
-        self.bar_type = bar_type
+    def __init__(self, config: PrintBarsConfig):
+        super().__init__(config)
+        self.instrument_id = config.instrument_id
+        self.bar_type = config.bar_type
 
     def on_start(self) -> None:
         self.subscribe_bars(self.bar_type)
@@ -58,31 +64,33 @@ class PrintBarsStrategy(Strategy):
         self.unsubscribe_bars(self.bar_type)
 
 
-
-def build_config(account_id: str) -> TradingNodeConfig:
-    instrument_id = "GCJ26.TRADESTATION"
-
-    data_config = TradeStationDataClientConfig(
-        use_sandbox=True,
-        instrument_ids=(instrument_id,),  # Pre-load at connect
-    )
-    exec_config = TradeStationExecClientConfig(
-        account_id=account_id,
-        use_sandbox=True,
-    )
-
-    return TradingNodeConfig(
+def build_node(account_id: str) -> LiveNode:
+    config = LiveNodeConfig(
         trader_id=TraderId("EXAMPLE-001"),
-        exec_engine=LiveExecEngineConfig(
+        logging=LoggerConfig(stdout_level=LogLevel.INFO),
+        exec_engine=LiveExecutionEngineConfig(
             reconciliation=True,
             reconciliation_lookback_mins=1440,
         ),
-        data_clients={"TRADESTATION": data_config},
-        exec_clients={"TRADESTATION": exec_config},
-        logging={"log_level": "INFO"},
-        timeout_connection=30.0,
+        timeout_connection_secs=30,
     )
-
+    return (
+        LiveNodeBuilder.from_config("TRADESTATION-EXAMPLE", config)
+        .add_data_client(
+            "TRADESTATION",
+            TradeStationDataClientFactory,
+            TradeStationDataClientConfig(
+                use_sandbox=True,
+                instrument_ids=("GCJ26.TRADESTATION",),  # Pre-load at connect
+            ),
+        )
+        .add_exec_client(
+            "TRADESTATION",
+            TradeStationExecutionClientFactory,
+            TradeStationExecutionClientConfig(account_id=account_id, use_sandbox=True),
+        )
+        .build()
+    )
 
 
 if __name__ == "__main__":
@@ -94,13 +102,14 @@ if __name__ == "__main__":
     instrument_id = InstrumentId.from_str("GCJ26.TRADESTATION")
     bar_type = BarType.from_str("GCJ26.TRADESTATION-15-MINUTE-LAST-EXTERNAL")
 
-    strategy = PrintBarsStrategy(instrument_id=instrument_id, bar_type=bar_type)
+    strategy = PrintBarsStrategy(PrintBarsConfig(
+        strategy_id=StrategyId("PRINT-BARS-001"),
+        instrument_id=instrument_id,
+        bar_type=bar_type,
+    ))
 
-    node = TradingNode(config=build_config(account_id))
-    node.add_data_client_factory("TRADESTATION", TradeStationLiveDataClientFactory)
-    node.add_exec_client_factory("TRADESTATION", TradeStationLiveExecClientFactory)
+    node = build_node(account_id)
     node.add_strategy(strategy)
-    node.build()
 
     try:
         node.run()

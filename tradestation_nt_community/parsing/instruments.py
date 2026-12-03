@@ -6,10 +6,10 @@ from decimal import Decimal
 
 import pandas as pd
 
-from nautilus_trader.model.enums import AssetClass, OptionKind
-from nautilus_trader.model.identifiers import InstrumentId, Symbol, Venue
-from nautilus_trader.model.instruments import Equity, FuturesContract, OptionContract
-from nautilus_trader.model.objects import Currency, Price, Quantity
+from nautilus_trader.model import AssetClass, OptionKind
+from nautilus_trader.model import InstrumentId, Symbol, Venue
+from nautilus_trader.model import Equity, FuturesContract, OptionContract
+from nautilus_trader.model import Currency, Price, Quantity
 
 
 _log = logging.getLogger(__name__)
@@ -208,11 +208,14 @@ def _parse_option(
         # --- Underlying ---
         underlying = data.get("Underlying", data.get("Symbol", symbol).split()[0])
 
+        currency = Currency.from_str(data.get("Currency", "USD"))
         return OptionContract(
             instrument_id=instrument_id,
             raw_symbol=Symbol(data.get("Symbol", symbol)),
             asset_class=AssetClass.EQUITY,
-            currency=Currency.from_str(data.get("Currency", "USD")),
+            strike_currency=currency,
+            quote_currency=currency,
+            settlement_currency=currency,
             price_precision=price_precision,
             price_increment=price_increment,
             multiplier=Quantity.from_str(str(int(multiplier))),

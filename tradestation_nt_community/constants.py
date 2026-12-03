@@ -1,7 +1,7 @@
 from typing import Final
 
-from nautilus_trader.model.identifiers import ClientId
-from nautilus_trader.model.identifiers import Venue
+from nautilus_trader.model import ClientId
+from nautilus_trader.model import Venue
 
 
 TRADESTATION: Final[str] = "TRADESTATION"

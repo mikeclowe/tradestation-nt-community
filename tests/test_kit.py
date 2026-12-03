@@ -7,10 +7,10 @@ from typing import Optional
 
 import pandas as pd
 
-from nautilus_trader.core.uuid import UUID4
-from nautilus_trader.model.currencies import USD
-from nautilus_trader.model.enums import AssetClass, OrderSide, TimeInForce
-from nautilus_trader.model.identifiers import (
+from nautilus_trader.core import UUID4
+from tradestation_nt_community.types import USD
+from nautilus_trader.model import AssetClass, OrderSide, TimeInForce
+from nautilus_trader.model import (
     ClientOrderId,
     InstrumentId,
     StrategyId,
@@ -18,9 +18,9 @@ from nautilus_trader.model.identifiers import (
     TraderId,
     Venue,
 )
-from nautilus_trader.model.instruments import Equity, FuturesContract
-from nautilus_trader.model.objects import Price, Quantity
-from nautilus_trader.model.orders import MarketOrder
+from nautilus_trader.model import Equity, FuturesContract
+from nautilus_trader.model import Price, Quantity
+from tests.v2_kit import MarketOrder
 
 
 RESOURCES = Path(__file__).parent / "resources"

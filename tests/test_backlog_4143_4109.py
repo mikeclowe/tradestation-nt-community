@@ -24,7 +24,7 @@ from tradestation_nt_community.http.client import (
     OrderResponseAmbiguousException,
     ReplaceBodyErrorException,
 )
-from nautilus_trader.model.objects import Price
+from nautilus_trader.model import Price
 
 LEG = {"AccountID": "SIM1", "Symbol": "GCZ26", "Quantity": "1", "OrderType": "StopMarket",
        "TradeAction": "Sell", "TimeInForce": {"Duration": "GTC"}, "StopPrice": "1"}
@@ -180,7 +180,7 @@ async def test_group_unreadable_answer_rejects_every_leg_as_ambiguous():
     stub, cmd = _group_stub([False, False])
     stub._client.place_order_group = AsyncMock(
         side_effect=OrderResponseAmbiguousException("unreadable"))
-    await C._submit_order_group(stub, cmd, "OCO", [{}, {}])
+    await C._submit_order_group(stub, cmd, "OCO", [{}, {}], cmd.order_list.orders)
     reasons = [c.kwargs["reason"] for c in stub.generate_order_rejected.call_args_list]
     assert len(reasons) == 2 and all(
         r.startswith(SUBMIT_AMBIGUOUS_REASON_PREFIX) for r in reasons)

@@ -13,9 +13,9 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from nautilus_trader.model.enums import OrderStatus, OrderType
-from nautilus_trader.model.identifiers import ClientOrderId, InstrumentId, StrategyId
-from nautilus_trader.model.objects import Quantity
+from nautilus_trader.model import OrderStatus, OrderType
+from nautilus_trader.model import ClientOrderId, InstrumentId, StrategyId
+from nautilus_trader.model import Quantity
 
 import tradestation_nt_community.execution as ex
 from tradestation_nt_community.config import TradeStationExecClientConfig
@@ -108,12 +108,10 @@ def test_config_default_is_five_seconds():
     assert TradeStationExecClientConfig(account_id="X").fast_fill_probe_secs == 5.0
 
 
-def test_factory_passes_the_setting_through():
-    import inspect
-
-    from tradestation_nt_community import factories
-    assert "fast_fill_probe_secs=config.fast_fill_probe_secs" in inspect.getsource(factories)
-    assert inspect.signature(C.__init__).parameters["fast_fill_probe_secs"].default == 5.0
+def test_client_takes_the_setting_from_its_config():
+    from tests.v2_kit import make_exec_client
+    assert make_exec_client()._fast_fill_probe_secs == 5.0
+    assert make_exec_client(fast_fill_probe_secs=0)._fast_fill_probe_secs == 0.0
 
 
 # ------------------------------------------------------------------------- behaviour
@@ -308,7 +306,7 @@ async def test_group_orders_never_probed():
     stub._fast_fill_probe_secs = 5.0
     stub._fast_fill_probes = {}
     stub._stream_client = MagicMock()
-    await C._submit_order_group(stub, cmd, "OCO", [{}, {}])
+    await C._submit_order_group(stub, cmd, "OCO", [{}, {}], cmd.order_list.orders)
     assert stub.generate_order_accepted.call_count == 2
     assert stub._fast_fill_probes == {}
 

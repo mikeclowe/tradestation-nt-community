@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from nautilus_trader.model.identifiers import ClientOrderId
+from nautilus_trader.model import ClientOrderId
 
 
 # ---------------------------------------------------------------------------

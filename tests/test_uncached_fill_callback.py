@@ -6,12 +6,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from nautilus_trader.model.enums import OrderStatus
-from nautilus_trader.model.identifiers import ClientOrderId
-from nautilus_trader.model.identifiers import InstrumentId
-from nautilus_trader.model.identifiers import StrategyId
-from nautilus_trader.model.identifiers import VenueOrderId
-from nautilus_trader.model.objects import Quantity
+from nautilus_trader.model import OrderStatus
+from nautilus_trader.model import ClientOrderId
+from nautilus_trader.model import InstrumentId
+from nautilus_trader.model import StrategyId
+from nautilus_trader.model import VenueOrderId
+from nautilus_trader.model import Quantity
 
 from tradestation_nt_community.execution import (
     TradeStationExecutionClient as C,

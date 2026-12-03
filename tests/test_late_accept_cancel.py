@@ -75,7 +75,7 @@ def _group_stub(closed_flags):
 
 async def test_group_late_accept_cancels_every_leg_and_rejects_open_ones():
     stub, cmd = _group_stub([True, False])          # leg 0 closed by NT, leg 1 open
-    await TradeStationExecutionClient._submit_order_group(stub, cmd, "OCO", [{}, {}])
+    await TradeStationExecutionClient._submit_order_group(stub, cmd, "OCO", [{}, {}], cmd.order_list.orders)
     assert sorted(c.args[0] for c in stub._client.cancel_order.await_args_list) == ["90", "91"]
     stub.generate_order_accepted.assert_not_called()
     rejected = [c.kwargs["client_order_id"] for c in stub.generate_order_rejected.call_args_list]
@@ -85,13 +85,13 @@ async def test_group_late_accept_cancels_every_leg_and_rejects_open_ones():
 
 async def test_group_normal_accept_unchanged():
     stub, cmd = _group_stub([False, False])
-    await TradeStationExecutionClient._submit_order_group(stub, cmd, "OCO", [{}, {}])
+    await TradeStationExecutionClient._submit_order_group(stub, cmd, "OCO", [{}, {}], cmd.order_list.orders)
     stub._client.cancel_order.assert_not_called()
     assert stub.generate_order_accepted.call_count == 2
 
 
 def test_fill_on_rejected_order_is_logged():
-    from nautilus_trader.model.enums import OrderStatus
+    from nautilus_trader.model import OrderStatus
     from tradestation_nt_community.execution import _log_fill_after_cancel
     log = MagicMock()
     order = MagicMock()

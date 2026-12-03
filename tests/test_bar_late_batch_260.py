@@ -16,7 +16,7 @@ import asyncio
 import types
 
 import pytest
-from nautilus_trader.model.data import BarType
+from nautilus_trader.model import BarType
 
 from tests.test_bar_stream import (
     BT,
@@ -94,24 +94,10 @@ def _feed_bt(fake, bt, *events, live_stream=True):
 
 
 def test_real_client_has_the_late_batch_state():
-    from unittest.mock import MagicMock
+    from tests.v2_kit import make_data_client
 
-    from nautilus_trader.common.providers import InstrumentProvider
-    from nautilus_trader.test_kit.stubs.component import TestComponentStubs
-
-    loop = asyncio.new_event_loop()
-    try:
-        client = data_mod.TradeStationDataClient(
-            loop=loop,
-            client=MagicMock(),
-            msgbus=TestComponentStubs.msgbus(),
-            cache=TestComponentStubs.cache(),
-            clock=TestComponentStubs.clock(),
-            instrument_provider=InstrumentProvider(),
-        )
-        assert client._late_batches == {} and client._late_timers == {}
-    finally:
-        loop.close()
+    client = make_data_client()
+    assert client._late_batches == {} and client._late_timers == {}
 
 
 # -- on time: never held, never tagged ------------------------------------------------------
@@ -383,7 +369,7 @@ async def test_batch_flushes_on_stream_stop_and_reset():
         _feed(fake, ev("16:05", "Closed"))
         fake._bar_subscriptions = {}
         if path == "unsubscribe":
-            await C._unsubscribe_bars(fake, types.SimpleNamespace(bar_type=BT))
+            await C._unsubscribe_bars(fake, types.SimpleNamespace(bar_types=[BT]))
         else:
             from unittest.mock import AsyncMock
 

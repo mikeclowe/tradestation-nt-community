@@ -6,8 +6,8 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from nautilus_trader.model.enums import OrderSide
-from nautilus_trader.model.identifiers import InstrumentId, Symbol, Venue
+from nautilus_trader.model import OrderSide
+from nautilus_trader.model import InstrumentId, Symbol, Venue
 
 from tests.test_http_client import http_client  # noqa: F401 (fixture)
 from tests.test_kit import make_market_order
@@ -144,7 +144,7 @@ async def test_observed_maxima_pass_when_sized_8():
     legs = [_leg(0, 8, True), _leg(1, 8, True)]                              # 8-lot OCO exit
     s._client.place_order_group = AsyncMock(return_value={"Orders": [
         {"OrderID": "1"}, {"OrderID": "2"}]})
-    await C._submit_order_group(s, _group(legs, s), "OCO", [{}, {}])
+    await C._submit_order_group(s, _group(legs, s), "OCO", [{}, {}], legs)
     s._client.place_order_group.assert_awaited_once()
 
 
@@ -198,7 +198,7 @@ async def test_oco_exit_8_lots_passes_at_cap_25():
     legs = [_leg(0, 8, True), _leg(1, 8, True)]
     stub._client.place_order_group = AsyncMock(return_value={"Orders": [
         {"OrderID": "1"}, {"OrderID": "2"}]})
-    await C._submit_order_group(stub, _group(legs, stub), "OCO", [{}, {}])
+    await C._submit_order_group(stub, _group(legs, stub), "OCO", [{}, {}], legs)
     stub._client.place_order_group.assert_awaited_once()
     assert stub._client.place_order_group.call_args.kwargs["qty_checked"] is True
     stub.generate_order_rejected.assert_not_called()
@@ -209,7 +209,7 @@ async def test_oco_exit_above_cap_not_refused_when_reduce_only():
     legs = [_leg(0, 8, True), _leg(1, 8, True)]
     stub._client.place_order_group = AsyncMock(return_value={"Orders": [
         {"OrderID": "1"}, {"OrderID": "2"}]})
-    await C._submit_order_group(stub, _group(legs, stub), "OCO", [{}, {}])
+    await C._submit_order_group(stub, _group(legs, stub), "OCO", [{}, {}], legs)
     stub._client.place_order_group.assert_awaited_once()
 
 
@@ -217,7 +217,7 @@ async def test_group_breach_rejects_every_leg_nothing_sent():
     stub = _stub(3)                                   # limit 6
     legs = [_leg(0, 8, False), _leg(1, 8, True)]
     stub._client.place_order_group = AsyncMock()
-    await C._submit_order_group(stub, _group(legs, stub), "OCO", [{}, {}])
+    await C._submit_order_group(stub, _group(legs, stub), "OCO", [{}, {}], legs)
     stub._client.place_order_group.assert_not_called()
     assert stub.generate_order_rejected.call_count == 2
 

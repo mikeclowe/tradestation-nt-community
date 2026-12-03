@@ -348,15 +348,15 @@ def test_bars_non_200_keeps_get_bars_failed_exception_without_read_retry(client)
 
 def test_history_layer_treats_broker_read_error_as_permanent(client, caplog):
     """Warm-up history: a 200 error body is one GET, no [HIST-RETRY], the usual ERROR and []."""
-    from nautilus_trader.model.data import BarSpecification, BarType
-    from nautilus_trader.model.enums import AggregationSource, BarAggregation, PriceType
+    from nautilus_trader.model import BarSpecification, BarType
+    from nautilus_trader.model import AggregationSource, BarAggregation, PriceType
     from tests.test_kit import TSTestInstrumentStubs
     from tradestation_nt_community.historical.client import TradeStationHistoricalClient
 
     caplog.set_level(logging.WARNING)
     instrument = TSTestInstrumentStubs.gc_futures_contract()
     bar_type = BarType(instrument_id=instrument.id,
-                       bar_spec=BarSpecification(1, BarAggregation.MINUTE, PriceType.LAST),
+                       spec=BarSpecification(1, BarAggregation.MINUTE, PriceType.LAST),
                        aggregation_source=AggregationSource.EXTERNAL)
     get = _get(client, _resp(200, INCIDENT), _resp(200, {"Bars": []}))
     hist_sleep = AsyncMock()
@@ -446,13 +446,13 @@ def test_m10_inflight_broker_read_error_is_read_failed_not_absent():
 def test_m10_order_status_report_broker_read_error_has_its_own_line():
     s = _stub(BrokerReadError("GET /orders/1", [{"Error": "ServiceUnavailable"}]))
     cmd = NS(instrument_id=MagicMock(), client_order_id="O-1", venue_order_id="1")
-    assert asyncio.run(C.generate_order_status_report(s, cmd)) is None
+    assert asyncio.run(C._generate_order_status_report(s, cmd)) is None
     assert "[ORDER-STATUS-READ-FAILED]" in _logged(s, "error")
     assert "not found at TradeStation" not in _logged(s, "warning")
 
 
-@pytest.mark.parametrize("method", ["generate_order_status_reports", "generate_fill_reports",
-                                    "generate_position_status_reports"])
+@pytest.mark.parametrize("method", ["_generate_order_status_reports", "_generate_fill_reports",
+                                    "_generate_position_status_reports"])
 def test_l4_recon_report_read_failure_logs_error_and_returns_empty(method):
     s = _stub(BrokerReadError("GET /orders", INCIDENT["Errors"]))
     cmd = NS(instrument_id=None, open_only=False, venue_order_id=None, start=None, end=None)

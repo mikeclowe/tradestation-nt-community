@@ -7,7 +7,7 @@ import pytest
 
 from tradestation_nt_community.constants import TRADESTATION_VENUE
 from tradestation_nt_community.providers import TradeStationInstrumentProvider
-from nautilus_trader.model.identifiers import Venue
+from nautilus_trader.model import Venue
 from tests.mock_http_client import MockTradeStationHttpClient
 from tests.test_kit import TSTestInstrumentStubs
 

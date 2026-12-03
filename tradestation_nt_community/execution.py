@@ -14,6 +14,8 @@ import pandas as pd
 
 from tradestation_nt_community._attribution import order_attribution
 from tradestation_nt_community.common import order_status as _st
+from tradestation_nt_community.config import TradeStationExecutionClientConfig
+from tradestation_nt_community.constants import TRADESTATION_VENUE
 from tradestation_nt_community.http.client import BrokerReadError
 from tradestation_nt_community.http.client import DuplicateOrderConfirmIdException
 from tradestation_nt_community.http.client import OrderGroupPartialException
@@ -35,56 +37,60 @@ from tradestation_nt_community.parsing.execution import parse_order_status_repor
 from tradestation_nt_community.parsing.execution import parse_ts_order_type
 from tradestation_nt_community.parsing.execution import ts_fill_price
 from tradestation_nt_community.providers import TradeStationInstrumentProvider
-from nautilus_trader.cache.cache import Cache
-from nautilus_trader.common.component import LiveClock
-from nautilus_trader.common.component import MessageBus
-from nautilus_trader.common.enums import LogColor
-from nautilus_trader.core.datetime import dt_to_unix_nanos
-from nautilus_trader.core.datetime import millis_to_nanos
-from nautilus_trader.core.datetime import secs_to_nanos
-from nautilus_trader.core.uuid import UUID4
-from nautilus_trader.execution.messages import BatchCancelOrders
-from nautilus_trader.execution.messages import CancelAllOrders
-from nautilus_trader.execution.messages import CancelOrder
-from nautilus_trader.execution.messages import ModifyOrder
-from nautilus_trader.execution.messages import QueryOrder
-from nautilus_trader.execution.messages import SubmitOrder
-from nautilus_trader.execution.messages import GenerateFillReports
-from nautilus_trader.execution.messages import GenerateOrderStatusReport
-from nautilus_trader.execution.messages import GenerateOrderStatusReports
-from nautilus_trader.execution.messages import GeneratePositionStatusReports
-from nautilus_trader.execution.messages import SubmitOrderList
-from nautilus_trader.execution.reports import ExecutionMassStatus
-from nautilus_trader.execution.reports import FillReport
-from nautilus_trader.execution.reports import OrderStatusReport
-from nautilus_trader.execution.reports import PositionStatusReport
-from nautilus_trader.live.execution_client import LiveExecutionClient
-from nautilus_trader.model.enums import AccountType
-from nautilus_trader.model.enums import LiquiditySide
-from nautilus_trader.model.enums import OmsType
-from nautilus_trader.model.enums import OrderSide
-from nautilus_trader.model.enums import PositionSide
-from nautilus_trader.model.enums import OrderStatus
-from nautilus_trader.model.enums import OrderType
-from nautilus_trader.model.enums import TimeInForce
-from nautilus_trader.model.identifiers import AccountId
-from nautilus_trader.model.identifiers import ClientId
-from nautilus_trader.model.identifiers import ClientOrderId
-from nautilus_trader.model.identifiers import InstrumentId
-from nautilus_trader.model.identifiers import PositionId
-from nautilus_trader.model.identifiers import TradeId
-from nautilus_trader.model.identifiers import VenueOrderId
-from nautilus_trader.model.objects import AccountBalance
-from nautilus_trader.model.objects import Currency
-from nautilus_trader.model.objects import MarginBalance
-from nautilus_trader.model.objects import Money
-from nautilus_trader.model.objects import Price
-from nautilus_trader.model.objects import Quantity
-from nautilus_trader.model.orders import LimitOrder
-from nautilus_trader.model.orders import MarketOrder
-from nautilus_trader.model.orders import Order
-from nautilus_trader.model.orders import StopLimitOrder
-from nautilus_trader.model.orders import StopMarketOrder
+from nautilus_trader.common import Clock
+from nautilus_trader.common import LogColor
+from nautilus_trader.common import Logger
+from tradestation_nt_community.types import dt_to_unix_nanos
+from nautilus_trader.core import UUID4
+from nautilus_trader.live import BatchCancelOrders
+from nautilus_trader.live import CancelAllOrders
+from nautilus_trader.live import CancelOrder
+from nautilus_trader.live import ModifyOrder
+from nautilus_trader.live import QueryOrder
+from nautilus_trader.live import SubmitOrder
+from nautilus_trader.live import GenerateFillReports
+from nautilus_trader.live import GenerateOrderStatusReport
+from nautilus_trader.live import GenerateOrderStatusReports
+from nautilus_trader.live import GeneratePositionStatusReports
+from nautilus_trader.live import SubmitOrderList
+from nautilus_trader.model import FillReport
+from nautilus_trader.model import OrderStatusReport
+from nautilus_trader.model import PositionStatusReport
+from nautilus_trader.live import ClientCache
+from nautilus_trader.live import QueryAccount
+from nautilus_trader.live.clients import ExecutionClient
+from nautilus_trader.model import AccountType
+from nautilus_trader.model import LiquiditySide
+from nautilus_trader.model import OmsType
+from nautilus_trader.model import OrderAccepted
+from nautilus_trader.model import OrderCanceled
+from nautilus_trader.model import OrderCancelRejected
+from nautilus_trader.model import OrderFilled
+from nautilus_trader.model import OrderModifyRejected
+from nautilus_trader.model import OrderRejected
+from nautilus_trader.model import OrderSide
+from nautilus_trader.model import OrderUpdated
+from nautilus_trader.model import PositionSide
+from nautilus_trader.model import OrderStatus
+from nautilus_trader.model import OrderType
+from nautilus_trader.model import TimeInForce
+from nautilus_trader.model import AccountId
+from nautilus_trader.model import ClientOrderId
+from nautilus_trader.model import InstrumentId
+from nautilus_trader.model import TradeId
+from nautilus_trader.model import TraderId
+from nautilus_trader.model import VenueOrderId
+from nautilus_trader.model import AccountBalance
+from nautilus_trader.model import Currency
+from nautilus_trader.model import MarginBalance
+from nautilus_trader.model import Money
+from nautilus_trader.model import Price
+from nautilus_trader.model import Quantity
+from nautilus_trader.model import LimitOrder
+from nautilus_trader.model import MarketOrder
+from tradestation_nt_community.types import Order
+from nautilus_trader.model import StopLimitOrder
+from nautilus_trader.model import StopMarketOrder
 
 
 # §151: tolerance band around the previous process's last-alive stamp (see
@@ -112,6 +118,14 @@ _AMBIGUOUS_SUBMIT_ERRORS = (
     httpx.ReadTimeout, httpx.WriteTimeout, httpx.RemoteProtocolError, httpx.ReadError,
     DuplicateOrderConfirmIdException, OrderResponseAmbiguousException,
 )
+
+
+_ORDER_CLASSES = {
+    OrderType.MARKET: MarketOrder,
+    OrderType.LIMIT: LimitOrder,
+    OrderType.STOP_MARKET: StopMarketOrder,
+    OrderType.STOP_LIMIT: StopLimitOrder,
+}
 
 
 def _is_ambiguous_submit(e: BaseException) -> bool:
@@ -1031,28 +1045,27 @@ def check_account_identity(accounts, account_id, base_url=None) -> bool:
     return True
 
 
-class TradeStationExecutionClient(LiveExecutionClient):
+class TradeStationExecutionClient(ExecutionClient):
     """
     Provide an execution client for TradeStation.
 
     Parameters
     ----------
-    loop : asyncio.AbstractEventLoop
-        The event loop for the client.
+    name : str
+        The registered client name (becomes the client ID).
+    config : TradeStationExecutionClientConfig
+        The configuration for the client.
+    cache : ClientCache
+        The read-only view of the node's cache. Orders it returns are SNAPSHOTS: read them
+        again after an ``await``.
+    clock : Clock
+        The clock for the client.
+    trader_id : TraderId
+        The trader ID of the node.
     client : TradeStationHttpClient
         The TradeStation HTTP client.
-    msgbus : MessageBus
-        The message bus for the client.
-    cache : Cache
-        The cache for the client.
-    clock : LiveClock
-        The clock for the client.
     instrument_provider : TradeStationInstrumentProvider
-        The instrument provider for the client.
-    account_id : str
-        The TradeStation account ID to use for trading.
-    base_url_ws : str | None, optional
-        The WebSocket base URL (for future streaming implementation).
+        The instrument provider (owned by this client alone).
 
     """
 
@@ -1064,37 +1077,44 @@ class TradeStationExecutionClient(LiveExecutionClient):
 
     def __init__(
         self,
-        loop: asyncio.AbstractEventLoop,
+        *,
+        name: str,
+        config: TradeStationExecutionClientConfig,
+        cache: ClientCache,
+        clock: Clock,
+        trader_id: TraderId,
         client: TradeStationHttpClient,
-        msgbus: MessageBus,
-        cache: Cache,
-        clock: LiveClock,
         instrument_provider: TradeStationInstrumentProvider,
-        account_id: str,
-        base_url_ws: str | None = None,
-        use_streaming: bool = False,
-        streaming_reconnect_delay_secs: float = 5.0,
-        streaming_status_poll_secs: float = 60.0,
-        extended_hours: bool = False,
-        order_map_path: str | None = None,
-        node_group: str | None = None,
-        report_own_orders: bool = False,
-        fast_fill_probe_secs: float = 5.0,
-        max_order_qty: int = 0,
-        max_order_qty_by_strategy: dict | None = None,
     ) -> None:
+        account_id = config.account_id
         super().__init__(
-            loop=loop,
-            client_id=ClientId("TRADESTATION"),
-            venue=None,  # Multi-venue support
-            oms_type=OmsType.NETTING,  # Futures: one net position per instrument
-            instrument_provider=instrument_provider,
-            account_type=AccountType.MARGIN,
-            base_currency=Currency.from_str("USD"),
-            msgbus=msgbus,
+            name=name,
+            config=config,
             cache=cache,
             clock=clock,
+            trader_id=trader_id,
+            venue=TRADESTATION_VENUE,  # every symbol is <symbol>.TRADESTATION
+            account_id=AccountId(f"{name}-{account_id}"),
+            account_type=AccountType.MARGIN,
+            oms_type=OmsType.NETTING,  # Futures: one net position per instrument
+            base_currency=Currency.from_str("USD"),
+            instrument_provider=instrument_provider,
         )
+        self._cache = cache
+        self._clock = clock
+        self._log = Logger(type(self).__name__)
+        self._instrument_provider = instrument_provider
+        base_url_ws = config.base_url_ws
+        use_streaming = config.use_streaming
+        streaming_reconnect_delay_secs = config.streaming_reconnect_delay_secs
+        streaming_status_poll_secs = config.streaming_status_poll_secs
+        fast_fill_probe_secs = config.fast_fill_probe_secs
+        extended_hours = config.extended_hours
+        order_map_path = config.order_map_path
+        node_group = config.node_group
+        report_own_orders = config.report_own_orders
+        max_order_qty = config.max_order_qty
+        max_order_qty_by_strategy = config.max_order_qty_by_strategy
 
         self._client = client
         self._account_id = account_id
@@ -1218,8 +1238,102 @@ class TradeStationExecutionClient(LiveExecutionClient):
         self._last_order_map_prune_s = 0.0
 
         # Account setup
-        self._account_id_nautilus = AccountId(f"{self.id}-{account_id}")
+        self._account_id_nautilus = self.account_id
 
+
+    @property
+    def _loop(self) -> asyncio.AbstractEventLoop:
+        """The node's event loop; bound at startup, None before ``_connect``."""
+        return self.loop
+
+    # -- ORDER EVENTS ---------------------------------------------------------------------
+    #
+    # The v2 base methods take an order object. The adapter emits for orders it holds only by
+    # id (and from snapshots that may be stale), so the events are built here from the ids.
+    # Keyword-only: a positional call in the v2 base shape fails loudly.
+
+    def _event_kwargs(self, strategy_id, instrument_id, client_order_id, ts_event) -> dict:
+        return dict(
+            trader_id=self.trader_id,
+            strategy_id=strategy_id,
+            instrument_id=instrument_id,
+            client_order_id=client_order_id,
+            account_id=self.account_id,
+            event_id=UUID4(),
+            ts_event=ts_event,
+            ts_init=self._clock.timestamp_ns(),
+            reconciliation=False,
+        )
+
+    def generate_order_accepted(  # type: ignore[override]
+        self, *, strategy_id, instrument_id, client_order_id, venue_order_id, ts_event,
+    ) -> None:
+        self._handle_event(OrderAccepted(
+            venue_order_id=venue_order_id,
+            **self._event_kwargs(strategy_id, instrument_id, client_order_id, ts_event),
+        ))
+
+    def generate_order_rejected(  # type: ignore[override]
+        self, *, strategy_id, instrument_id, client_order_id, reason, ts_event,
+    ) -> None:
+        self._handle_event(OrderRejected(
+            reason=reason,
+            **self._event_kwargs(strategy_id, instrument_id, client_order_id, ts_event),
+        ))
+
+    def generate_order_canceled(  # type: ignore[override]
+        self, *, strategy_id, instrument_id, client_order_id, venue_order_id, ts_event,
+    ) -> None:
+        self._handle_event(OrderCanceled(
+            venue_order_id=venue_order_id,
+            **self._event_kwargs(strategy_id, instrument_id, client_order_id, ts_event),
+        ))
+
+    def generate_order_modify_rejected(  # type: ignore[override]
+        self, *, strategy_id, instrument_id, client_order_id, venue_order_id, reason, ts_event,
+    ) -> None:
+        self._handle_event(OrderModifyRejected(
+            venue_order_id=venue_order_id,
+            reason=reason,
+            **self._event_kwargs(strategy_id, instrument_id, client_order_id, ts_event),
+        ))
+
+    def generate_order_cancel_rejected(  # type: ignore[override]
+        self, *, strategy_id, instrument_id, client_order_id, venue_order_id, reason, ts_event,
+    ) -> None:
+        self._handle_event(OrderCancelRejected(
+            venue_order_id=venue_order_id,
+            reason=reason,
+            **self._event_kwargs(strategy_id, instrument_id, client_order_id, ts_event),
+        ))
+
+    def generate_order_updated(  # type: ignore[override]
+        self, *, strategy_id, instrument_id, client_order_id, venue_order_id, quantity, price, trigger_price, ts_event,
+    ) -> None:
+        self._handle_event(OrderUpdated(
+            venue_order_id=venue_order_id,
+            quantity=quantity,
+            price=price,
+            trigger_price=trigger_price,
+            **self._event_kwargs(strategy_id, instrument_id, client_order_id, ts_event),
+        ))
+
+    def generate_order_filled(  # type: ignore[override]
+        self, *, strategy_id, instrument_id, client_order_id, venue_order_id, venue_position_id, trade_id, order_side, order_type, last_qty, last_px, quote_currency, commission, liquidity_side, ts_event,
+    ) -> None:
+        self._handle_event(OrderFilled(
+            venue_order_id=venue_order_id,
+            position_id=venue_position_id,
+            trade_id=trade_id,
+            order_side=order_side,
+            order_type=order_type,
+            last_qty=last_qty,
+            last_px=last_px,
+            currency=quote_currency,
+            commission=commission,
+            liquidity_side=liquidity_side,
+            **self._event_kwargs(strategy_id, instrument_id, client_order_id, ts_event),
+        ))
 
     def set_uncached_fill_callback(self, callback) -> None:
         """§151: register ``callback(payload: dict)`` for a genuine uncached fill.
@@ -1584,6 +1698,16 @@ class TradeStationExecutionClient(LiveExecutionClient):
         await self._client.close()
         self._log.info("Disconnected from TradeStation", LogColor.GREEN)
 
+    async def _query_order(self, command: QueryOrder) -> None:
+        """Answer an order query with a broker-read report; None (state unknown) sends
+        nothing, so NT keeps asking."""
+        report = await self._generate_order_status_report(command)
+        if report is not None:
+            self._handle_report(report)
+
+    async def _query_account(self, command: QueryAccount) -> None:
+        await self._update_account_state()
+
     # -- EXECUTION REPORTS ----------------------------------------------------------------
 
     def _is_own_cached_order(self, client_order_id, ts_order_id=None) -> bool:
@@ -1617,7 +1741,7 @@ class TradeStationExecutionClient(LiveExecutionClient):
             )
         return True
 
-    async def generate_order_status_report(
+    async def _generate_order_status_report(
         self,
         command: GenerateOrderStatusReport,
     ) -> OrderStatusReport | None:
@@ -1892,7 +2016,7 @@ class TradeStationExecutionClient(LiveExecutionClient):
         except Exception as e:  # shadow mode must never affect reconciliation
             self._log.debug(f"[RECON-SHADOW-OWN] skipped: {e}")
 
-    async def generate_order_status_reports(
+    async def _generate_order_status_reports(
         self,
         command: GenerateOrderStatusReports,
     ) -> list[OrderStatusReport]:
@@ -1988,7 +2112,7 @@ class TradeStationExecutionClient(LiveExecutionClient):
                             f"returning [] (read failed, NOT an empty venue)")
             return []
 
-    async def generate_fill_reports(
+    async def _generate_fill_reports(
         self,
         command: GenerateFillReports,
     ) -> list[FillReport]:
@@ -2000,7 +2124,7 @@ class TradeStationExecutionClient(LiveExecutionClient):
         """
         instrument_id = command.instrument_id
         venue_order_id = command.venue_order_id
-        start = command.start
+        start = command.start  # v2: UTC nanoseconds
         end = command.end
 
         self._log.debug("Generating fill reports")
@@ -2041,9 +2165,9 @@ class TradeStationExecutionClient(LiveExecutionClient):
                     closed_str = ts_order.get("ClosedDateTime", "")
                     if closed_str:
                         order_ts = dt_to_unix_nanos(pd.Timestamp(closed_str, tz="UTC"))
-                        if start and order_ts < dt_to_unix_nanos(pd.Timestamp(start)):
+                        if start and order_ts < start:
                             continue
-                        if end and order_ts > dt_to_unix_nanos(pd.Timestamp(end)):
+                        if end and order_ts > end:
                             continue
 
                 # Look up client order ID from our tracking dict
@@ -2075,7 +2199,7 @@ class TradeStationExecutionClient(LiveExecutionClient):
                             f"returning [] (read failed, NOT an empty venue)")
             return []
 
-    async def generate_position_status_reports(
+    async def _generate_position_status_reports(
         self,
         command: GeneratePositionStatusReports,
     ) -> list[PositionStatusReport]:
@@ -2148,7 +2272,7 @@ class TradeStationExecutionClient(LiveExecutionClient):
             return False
         self._log.error(
             f"[LATE-ACCEPT-CANCELLED] {client_order_id} accepted by TradeStation as "
-            f"#{ts_order_id} after NT closed it ({cached.status_string()}) - cancelling at "
+            f"#{ts_order_id} after NT closed it ({cached.status.name}) - cancelling at "
             f"the broker so no unknown live order remains"
         )
         try:
@@ -2221,8 +2345,9 @@ class TradeStationExecutionClient(LiveExecutionClient):
 
     async def _submit_order(self, command: SubmitOrder) -> None:
         """Submit an order to TradeStation."""
-        order = command.order
+        await TradeStationExecutionClient._submit_single(self, command.order)
 
+    async def _submit_single(self, order: Order) -> None:
         self._log.info(f"Submitting order {order.client_order_id}")
 
         # 4.110: an entry above the cap is refused here, before anything is built or sent.
@@ -2360,6 +2485,16 @@ class TradeStationExecutionClient(LiveExecutionClient):
             ts_event=self._clock.timestamp_ns(),
         )
 
+    def _command_orders(self, command: SubmitOrderList) -> list[Order]:
+        """The legs of a list command. A v2 ``OrderList`` holds ids only: each leg comes from
+        the cache, or is rebuilt from its ``OrderInitialized`` when the cache misses it (a leg
+        is never silently dropped). POST payloads and answers pair by this list's order."""
+        return [
+            self._cache.order(init.client_order_id)
+            or _ORDER_CLASSES[init.order_type].create(init)
+            for init in command.order_inits
+        ]
+
     async def _submit_order_list(self, command: SubmitOrderList) -> None:
         """Submit a list of orders as a TradeStation group order when possible.
 
@@ -2368,7 +2503,7 @@ class TradeStationExecutionClient(LiveExecutionClient):
         Falls back to submitting orders individually when no group pattern
         is recognised (e.g. plain unlinked order lists).
         """
-        orders = command.order_list.orders
+        orders = TradeStationExecutionClient._command_orders(self, command)
 
         # Try group submission first
         group_result = convert_order_list_to_ts_group(orders, self._account_id)
@@ -2378,6 +2513,7 @@ class TradeStationExecutionClient(LiveExecutionClient):
                 command=command,
                 group_type=group_type,
                 order_payloads=order_payloads,
+                orders=orders,
             )
             return
 
@@ -2387,24 +2523,16 @@ class TradeStationExecutionClient(LiveExecutionClient):
             "— submitting orders individually"
         )
         for order in orders:
-            submit_order = SubmitOrder(
-                trader_id=command.trader_id,
-                strategy_id=command.strategy_id,
-                order=order,
-                command_id=command.id,
-                ts_init=command.ts_init,
-                position_id=command.position_id,
-            )
-            await self._submit_order(submit_order)
+            await TradeStationExecutionClient._submit_single(self, order)
 
     async def _submit_order_group(
         self,
         command: SubmitOrderList,
         group_type: str,
         order_payloads: list[dict],
+        orders: list[Order],
     ) -> None:
         """Submit an OCO or bracket group to TradeStation and register all order IDs."""
-        orders = command.order_list.orders
         self._log.info(
             f"Submitting {group_type} group for OrderList {command.order_list.id} "
             f"({len(orders)} legs)"
@@ -2868,7 +2996,7 @@ class TradeStationExecutionClient(LiveExecutionClient):
 
         all_orders = list(open_orders) + inflight_orders
 
-        if command.order_side != OrderSide.NO_ORDER_SIDE:
+        if command.order_side is not None:
             all_orders = [o for o in all_orders if o.side == command.order_side]
 
         if not all_orders:
@@ -2878,6 +3006,9 @@ class TradeStationExecutionClient(LiveExecutionClient):
         self._log.info(f"Cancelling {len(all_orders)} order(s)")
 
         for order in all_orders:
+            # v2 cache orders are snapshots: after the awaits below, a modify may have moved
+            # this one to a new venue id (v1 read the live object).
+            order = self._cache.order(order.client_order_id) or order
             venue_order_id = order.venue_order_id
             if venue_order_id is None:
                 self._log.warning(
@@ -3695,9 +3826,6 @@ class TradeStationExecutionClient(LiveExecutionClient):
                     ),
                 ]
 
-                if self.account_id is None:
-                    self._set_account_id(self._account_id_nautilus)
-
                 self.generate_account_state(
                     balances=balances,
                     margins=margins,
@@ -3734,7 +3862,7 @@ class TradeStationExecutionClient(LiveExecutionClient):
         # Check if this is an equity instrument — if so, adjust TradeAction
         instrument = self._cache.instrument(order.instrument_id)
         if instrument is not None:
-            from nautilus_trader.model.instruments import Equity
+            from nautilus_trader.model import Equity
             if isinstance(instrument, Equity):
                 # For equities, TS requires SellShort/BuyToCover for short positions
                 # Calculate net position from open positions in cache

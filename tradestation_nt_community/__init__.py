@@ -1,7 +1,7 @@
 """
 TradeStation adapter for NautilusTrader.
 
-Provides live market data and order execution for TradeStation via their REST and
+Requires NautilusTrader v2. Provides live market data and order execution for TradeStation via their REST and
 SSE streaming APIs.  Production-tested with 20+ concurrent futures strategies.
 
 Supported:
@@ -19,10 +19,14 @@ Supported:
 from tradestation_nt_community.config import TradeStationDataClientConfig
 from tradestation_nt_community.historical.client import TradeStationHistoricalClient
 from tradestation_nt_community.config import TradeStationExecClientConfig
+from tradestation_nt_community.config import TradeStationExecutionClientConfig
 from tradestation_nt_community.constants import TRADESTATION
 from tradestation_nt_community.constants import TRADESTATION_CLIENT_ID
 from tradestation_nt_community.constants import TRADESTATION_VENUE
 from tradestation_nt_community.data import TradeStationDataClient
+from tradestation_nt_community.execution import TradeStationExecutionClient
+from tradestation_nt_community.factories import TradeStationDataClientFactory
+from tradestation_nt_community.factories import TradeStationExecutionClientFactory
 from tradestation_nt_community.factories import TradeStationLiveDataClientFactory
 from tradestation_nt_community.factories import TradeStationLiveExecClientFactory
 from tradestation_nt_community.http.client import BrokerReadError
@@ -53,7 +57,11 @@ __all__ = [
     "SymbolNotFoundException",
     "TradeStationDataClient",
     "TradeStationDataClientConfig",
+    "TradeStationDataClientFactory",
     "TradeStationExecClientConfig",
+    "TradeStationExecutionClient",
+    "TradeStationExecutionClientConfig",
+    "TradeStationExecutionClientFactory",
     "TradeStationHistoricalClient",
     "TradeStationHttpClient",
     "TradeStationInstrumentProvider",

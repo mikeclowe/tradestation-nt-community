@@ -31,8 +31,8 @@ from tradestation_nt_community.parsing.instruments import (
 )
 from tradestation_nt_community.common.enums import TradeStationBarUnit
 from tradestation_nt_community.constants import TRADESTATION_VENUE
-from nautilus_trader.model.data import BarSpecification, BarType
-from nautilus_trader.model.enums import (
+from nautilus_trader.model import BarSpecification, BarType
+from nautilus_trader.model import (
     AggregationSource,
     BarAggregation,
     OrderSide,
@@ -41,8 +41,8 @@ from nautilus_trader.model.enums import (
     PriceType,
     TimeInForce,
 )
-from nautilus_trader.model.identifiers import AccountId, ClientOrderId, InstrumentId
-from nautilus_trader.model.instruments import Equity, FuturesContract
+from nautilus_trader.model import AccountId, ClientOrderId, InstrumentId
+from nautilus_trader.model import Equity, FuturesContract
 from tests.test_kit import (
     TSTestInstrumentStubs,
     TSTestOrderStubs,
@@ -56,7 +56,7 @@ _TS_NOW = 1_000_000_000
 
 def _make_bar_type(instrument, step: int, agg: BarAggregation = BarAggregation.MINUTE) -> BarType:
     spec = BarSpecification(step=step, aggregation=agg, price_type=PriceType.LAST)
-    return BarType(instrument_id=instrument.id, bar_spec=spec, aggregation_source=AggregationSource.EXTERNAL)
+    return BarType(instrument_id=instrument.id, spec=spec, aggregation_source=AggregationSource.EXTERNAL)
 
 
 
@@ -194,10 +194,10 @@ class TestParsingExecutionModule:
     # -- convert_order_type --------------------------------------------------
 
     def test_convert_order_type_market(self):
-        from nautilus_trader.model.orders import MarketOrder
-        from nautilus_trader.model.identifiers import TraderId, StrategyId
-        from nautilus_trader.model.objects import Quantity
-        from nautilus_trader.core.uuid import UUID4
+        from tests.v2_kit import MarketOrder
+        from nautilus_trader.model import TraderId, StrategyId
+        from nautilus_trader.model import Quantity
+        from nautilus_trader.core import UUID4
         order = MarketOrder(
             trader_id=TraderId("TESTER-001"), strategy_id=StrategyId("S-001"),
             instrument_id=InstrumentId.from_str("GCJ26.TRADESTATION"),
@@ -208,10 +208,10 @@ class TestParsingExecutionModule:
         assert convert_order_type(order) == "Market"
 
     def test_convert_order_type_limit(self):
-        from nautilus_trader.model.orders import LimitOrder
-        from nautilus_trader.model.identifiers import TraderId, StrategyId
-        from nautilus_trader.model.objects import Price, Quantity
-        from nautilus_trader.core.uuid import UUID4
+        from tests.v2_kit import LimitOrder
+        from nautilus_trader.model import TraderId, StrategyId
+        from nautilus_trader.model import Price, Quantity
+        from nautilus_trader.core import UUID4
         order = LimitOrder(
             trader_id=TraderId("TESTER-001"), strategy_id=StrategyId("S-001"),
             instrument_id=InstrumentId.from_str("GCJ26.TRADESTATION"),
@@ -222,11 +222,11 @@ class TestParsingExecutionModule:
         assert convert_order_type(order) == "Limit"
 
     def test_convert_order_type_stop_market(self):
-        from nautilus_trader.model.orders import StopMarketOrder
-        from nautilus_trader.model.identifiers import TraderId, StrategyId
-        from nautilus_trader.model.objects import Price, Quantity
-        from nautilus_trader.core.uuid import UUID4
-        from nautilus_trader.model.enums import TriggerType
+        from tests.v2_kit import StopMarketOrder
+        from nautilus_trader.model import TraderId, StrategyId
+        from nautilus_trader.model import Price, Quantity
+        from nautilus_trader.core import UUID4
+        from nautilus_trader.model import TriggerType
         order = StopMarketOrder(
             trader_id=TraderId("TESTER-001"), strategy_id=StrategyId("S-001"),
             instrument_id=InstrumentId.from_str("GCJ26.TRADESTATION"),
@@ -240,10 +240,10 @@ class TestParsingExecutionModule:
     # -- convert_order_to_ts_format ------------------------------------------
 
     def test_convert_order_to_ts_format_market_buy(self):
-        from nautilus_trader.model.orders import MarketOrder
-        from nautilus_trader.model.identifiers import TraderId, StrategyId
-        from nautilus_trader.model.objects import Quantity
-        from nautilus_trader.core.uuid import UUID4
+        from tests.v2_kit import MarketOrder
+        from nautilus_trader.model import TraderId, StrategyId
+        from nautilus_trader.model import Quantity
+        from nautilus_trader.core import UUID4
         order = MarketOrder(
             trader_id=TraderId("TESTER-001"), strategy_id=StrategyId("S-001"),
             instrument_id=InstrumentId.from_str("GCJ26.TRADESTATION"),
@@ -260,10 +260,10 @@ class TestParsingExecutionModule:
         assert params["time_in_force"] == "DAY"
 
     def test_convert_order_to_ts_format_limit_sell_includes_price(self):
-        from nautilus_trader.model.orders import LimitOrder
-        from nautilus_trader.model.identifiers import TraderId, StrategyId
-        from nautilus_trader.model.objects import Price, Quantity
-        from nautilus_trader.core.uuid import UUID4
+        from tests.v2_kit import LimitOrder
+        from nautilus_trader.model import TraderId, StrategyId
+        from nautilus_trader.model import Price, Quantity
+        from nautilus_trader.core import UUID4
         order = LimitOrder(
             trader_id=TraderId("TESTER-001"), strategy_id=StrategyId("S-001"),
             instrument_id=InstrumentId.from_str("GCJ26.TRADESTATION"),
@@ -279,11 +279,11 @@ class TestParsingExecutionModule:
         assert float(params["limit_price"]) == pytest.approx(3400.0, rel=1e-4)
 
     def test_convert_order_to_ts_format_stop_market_includes_stop_price(self):
-        from nautilus_trader.model.orders import StopMarketOrder
-        from nautilus_trader.model.identifiers import TraderId, StrategyId
-        from nautilus_trader.model.enums import TriggerType
-        from nautilus_trader.model.objects import Price, Quantity
-        from nautilus_trader.core.uuid import UUID4
+        from tests.v2_kit import StopMarketOrder
+        from nautilus_trader.model import TraderId, StrategyId
+        from nautilus_trader.model import TriggerType
+        from nautilus_trader.model import Price, Quantity
+        from nautilus_trader.core import UUID4
         order = StopMarketOrder(
             trader_id=TraderId("TESTER-001"), strategy_id=StrategyId("S-001"),
             instrument_id=InstrumentId.from_str("GCJ26.TRADESTATION"),
@@ -372,7 +372,7 @@ class TestParsingQuoteTradeTicks:
         }
 
     def test_parse_quote_tick_bid_ask(self):
-        from nautilus_trader.model.data import QuoteTick
+        from nautilus_trader.model import QuoteTick
         tick = parse_quote_tick(self.raw, self.instrument_id, self.instrument)
         assert isinstance(tick, QuoteTick)
         assert float(tick.bid_price) == pytest.approx(2050.5, rel=1e-4)
@@ -413,7 +413,7 @@ class TestParsingQuoteTradeTicks:
         assert before <= tick.ts_event <= after
 
     def test_parse_trade_tick_price(self):
-        from nautilus_trader.model.data import TradeTick
+        from nautilus_trader.model import TradeTick
         tick = parse_trade_tick(self.raw, self.instrument_id, self.instrument)
         assert isinstance(tick, TradeTick)
         assert float(tick.price) == pytest.approx(2050.6, rel=1e-4)
@@ -434,7 +434,7 @@ class TestParsingQuoteTradeTicks:
         assert str(tick.trade_id) != ""
 
     def test_parse_trade_tick_aggressor_side(self):
-        from nautilus_trader.model.enums import AggressorSide
+        from nautilus_trader.model import AggressorSide
         tick = parse_trade_tick(self.raw, self.instrument_id, self.instrument)
         assert tick is not None
         assert tick.aggressor_side == AggressorSide.NO_AGGRESSOR
@@ -453,7 +453,7 @@ class TestParseFillReport:
         )
 
     def test_filled_market_order_produces_fill_report(self):
-        from nautilus_trader.execution.reports import FillReport
+        from nautilus_trader.model import FillReport
         report = self._parse(TSTestOrderStubs.market_order_filled())
         assert isinstance(report, FillReport)
 
@@ -468,13 +468,13 @@ class TestParseFillReport:
         assert report.last_qty == 1
 
     def test_fill_side_buy(self):
-        from nautilus_trader.model.enums import OrderSide
+        from nautilus_trader.model import OrderSide
         report = self._parse(TSTestOrderStubs.market_order_filled())
         assert report is not None
         assert report.order_side == OrderSide.BUY
 
     def test_fill_side_sell(self):
-        from nautilus_trader.model.enums import OrderSide
+        from nautilus_trader.model import OrderSide
         report = self._parse(TSTestOrderStubs.stop_order_filled(), symbol="ESM26")
         assert report is not None
         assert report.order_side == OrderSide.SELL
@@ -538,7 +538,7 @@ class TestParseOptionInstrument:
         return json.loads((_RESOURCES / "symbol_detail_option.json").read_text())
 
     def test_parse_option_returns_option_contract(self):
-        from nautilus_trader.model.instruments import OptionContract
+        from nautilus_trader.model import OptionContract
         data = self._load_option()
         instrument = parse_instrument("AAPL 250321C00175000", data, TRADESTATION_VENUE)
         assert isinstance(instrument, OptionContract)
@@ -550,14 +550,14 @@ class TestParseOptionInstrument:
         assert "AAPL" in str(instrument.id)
 
     def test_parse_option_kind_call(self):
-        from nautilus_trader.model.enums import OptionKind
+        from nautilus_trader.model import OptionKind
         data = self._load_option()
         instrument = parse_instrument("AAPL 250321C00175000", data, TRADESTATION_VENUE)
         assert instrument is not None
         assert instrument.option_kind == OptionKind.CALL
 
     def test_parse_option_kind_put(self):
-        from nautilus_trader.model.enums import OptionKind
+        from nautilus_trader.model import OptionKind
         from tradestation_nt_community.parsing.instruments import _parse_option_kind
         assert _parse_option_kind("Put") == OptionKind.PUT
         assert _parse_option_kind("P") == OptionKind.PUT
@@ -615,7 +615,7 @@ class TestParseOptionInstrument:
 
     def test_parse_option_kind_from_occ_symbol(self):
         """OptionType 'C'/'P' is read from OCC symbol when OptionType field is absent."""
-        from nautilus_trader.model.enums import OptionKind
+        from nautilus_trader.model import OptionKind
         data = {k: v for k, v in self._load_option().items() if k != "OptionType"}
         instrument = parse_instrument("AAPL 250321C00175000", data, TRADESTATION_VENUE)
         assert instrument is not None
@@ -623,7 +623,7 @@ class TestParseOptionInstrument:
 
     def test_parse_put_option(self):
         """A put option with OptionType=Put parses correctly."""
-        from nautilus_trader.model.enums import OptionKind
+        from nautilus_trader.model import OptionKind
         data = {**self._load_option(), "OptionType": "Put", "Symbol": "AAPL 250321P00170000"}
         instrument = parse_instrument("AAPL 250321P00170000", data, TRADESTATION_VENUE)
         assert instrument is not None

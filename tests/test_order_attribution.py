@@ -93,9 +93,9 @@ def _make_submit_order_stub() -> MagicMock:
 
 def _build_submit_command(order):
     """Wrap an order in a minimal SubmitOrder command stub."""
-    from nautilus_trader.execution.messages import SubmitOrder
-    from nautilus_trader.core.uuid import UUID4
-    from nautilus_trader.model.identifiers import TraderId, StrategyId
+    from nautilus_trader.live import SubmitOrder
+    from nautilus_trader.core import UUID4
+    from nautilus_trader.model import TraderId, StrategyId
 
     cmd = MagicMock(spec=SubmitOrder)
     cmd.order = order

@@ -18,20 +18,20 @@ from tradestation_nt_community.execution import (
     parse_order_status_report,
     parse_ts_order_type,
 )
-from nautilus_trader.core.uuid import UUID4
-from nautilus_trader.execution.messages import (
+from nautilus_trader.core import UUID4
+from tests.v2_kit import (
     GenerateFillReports,
     GenerateOrderStatusReport,
     GenerateOrderStatusReports,
     GeneratePositionStatusReports,
     ModifyOrder,
 )
-from nautilus_trader.model.enums import OrderStatus, OrderType, TimeInForce
-from nautilus_trader.model.identifiers import (
+from nautilus_trader.model import OrderStatus, OrderType, TimeInForce
+from nautilus_trader.model import (
     AccountId, ClientOrderId, InstrumentId, Symbol, StrategyId,
     TraderId, Venue, VenueOrderId,
 )
-from nautilus_trader.model.objects import Price, Quantity
+from nautilus_trader.model import Price, Quantity
 from tests.test_kit import TSTestOrderStubs
 
 
@@ -157,7 +157,7 @@ class TestOrderStatusReportParsing:
 
     def test_sell_side_detection(self):
         report = self._parse(TSTestOrderStubs.limit_order_open())
-        from nautilus_trader.model.enums import OrderSide
+        from nautilus_trader.model import OrderSide
         assert report.order_side == OrderSide.SELL
 
 
@@ -544,8 +544,8 @@ class TestUpdateAccountState:
 # _cancel_all_orders: instrument/strategy-scoped cancellation
 # =============================================================================
 
-from nautilus_trader.execution.messages import CancelAllOrders
-from nautilus_trader.model.enums import OrderSide
+from tests.v2_kit import CancelAllOrders
+from nautilus_trader.model import OrderSide
 
 
 def _make_cancel_all_command(
@@ -584,6 +584,7 @@ def _make_cancel_all_exec_mock(
     m = MagicMock()
     m._cache = MagicMock()
     m._cache.orders_open.return_value = open_orders or []
+    m._cache.order.return_value = None  # no fresher snapshot than the listed orders
     m._cache.orders_inflight.return_value = inflight_orders or []
     m._client = MagicMock()
     m._client.cancel_order = AsyncMock()
@@ -704,14 +705,14 @@ class TestCancelOrderConcurrentFill:
     before NT's ExecEngine times out and auto-generates OrderCanceled."""
 
     def _make_cancel_order_mock(self, ts_order_id: str):
-        from nautilus_trader.model.identifiers import (
+        from nautilus_trader.model import (
             ClientOrderId,
             InstrumentId,
             Symbol,
             Venue,
         )
-        from nautilus_trader.model.identifiers import StrategyId, TraderId
-        from nautilus_trader.execution.messages import CancelOrder
+        from nautilus_trader.model import StrategyId, TraderId
+        from tests.v2_kit import CancelOrder
 
         m = MagicMock()
         m._log = MagicMock()

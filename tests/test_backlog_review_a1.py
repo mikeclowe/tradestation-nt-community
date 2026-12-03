@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from nautilus_trader.model.identifiers import ClientOrderId
+from nautilus_trader.model import ClientOrderId
 
 from tests.test_backlog_4143_4109 import LEG
 from tests.test_http_client import _mock_resp, http_client  # noqa: F401 (fixture)
@@ -61,7 +61,7 @@ async def test_group_normal_answer_still_success(http_client):  # noqa: F811
 async def test_group_odd_answer_in_exec_client_is_ambiguous(orders):
     stub, cmd = _group_stub([False, False])
     stub._client.place_order_group = AsyncMock(return_value={"Orders": orders})
-    await C._submit_order_group(stub, cmd, "OCO", [{}, {}])
+    await C._submit_order_group(stub, cmd, "OCO", [{}, {}], cmd.order_list.orders)
     stub.generate_order_accepted.assert_not_called()
     reasons = [c.kwargs["reason"] for c in stub.generate_order_rejected.call_args_list]
     assert len(reasons) == 2 and all(

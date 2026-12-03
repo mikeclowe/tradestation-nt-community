@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Community-contributed TradeStation adapter for [NautilusTrader](https://github.com/nautechsystems/nautilus_trader). Provides live market data (bars, quotes, trades) and order execution (market, limit, stop, OCO/bracket groups) via TradeStation's REST and SSE streaming APIs. Production-tested with 20+ concurrent futures strategies in paper trading. Status: Beta (v0.1.0).
+Community-contributed TradeStation adapter for [NautilusTrader](https://github.com/nautechsystems/nautilus_trader). Provides live market data (bars, quotes, trades) and order execution (market, limit, stop, OCO/bracket groups) via TradeStation's REST and SSE streaming APIs. Production-tested with 20+ concurrent futures strategies in paper trading. Status: Beta (v0.2.0, NautilusTrader v2; the last NautilusTrader v1 commit is 7974801).
 
 ## Development Commands
 
@@ -27,9 +27,9 @@ ruff format --check tradestation_nt_community/ tests/
 ```
 
 - **Build system:** Hatchling (pyproject.toml only, no setup.py)
-- **Python:** 3.11+
+- **Python:** 3.13 / 3.14 (NautilusTrader v2 wheels)
 - **Test framework:** pytest with `asyncio_mode = "auto"` (async tests run without decorators)
-- **Linter:** ruff, line-length 100, target py311
+- **Linter:** ruff, line-length 100, target py313
 - **No CI/CD, pre-commit hooks, tox, or Makefile configured**
 
 ## Architecture
@@ -38,13 +38,13 @@ The adapter bridges NautilusTrader's event-driven engine to TradeStation's REST/
 
 - **Async throughout** -- all I/O uses `httpx.AsyncClient`; no blocking calls on the event loop
 - **Pure parsing layer** -- `parsing/` contains stateless functions that convert between TradeStation API dicts and NautilusTrader domain objects; easy to test in isolation
-- **Factory + caching pattern** -- `factories.py` uses `@lru_cache(1)` on `get_cached_tradestation_http_client()` and `get_cached_tradestation_instrument_provider()` to ensure a single HTTP client and provider instance per process
+- **Factory + caching pattern** -- `factories.py` uses `@lru_cache(1)` on `get_cached_tradestation_http_client()` to ensure a single HTTP client per process (the provider is per client: v2 binds it to one)
 
 ### Data flow
 
 ```
-TradingNode
-  -> TradeStationLiveDataClientFactory.create()
+LiveNode
+  -> TradeStationDataClientFactory.create()
      -> TradeStationDataClient (data.py)
         -> TradeStationHttpClient (http/client.py)      # REST: historical bars, symbol details
         -> TradeStationStreamClient (streaming/client.py) # SSE: live quotes, bars, orders
@@ -58,10 +58,11 @@ Execution follows the same pattern through `TradeStationExecutionClient` -> HTTP
 
 | Module | Role |
 |--------|------|
-| `config.py` | `TradeStationDataClientConfig` / `TradeStationExecClientConfig` -- NautilusTrader config objects |
+| `config.py` | `TradeStationDataClientConfig` / `TradeStationExecutionClientConfig` (unknown fields raise) -- NautilusTrader config objects |
 | `data.py` | `TradeStationDataClient` -- bar/tick subscriptions via polling or SSE streaming |
 | `execution.py` | `TradeStationExecutionClient` -- order submit/cancel/modify, OCO/bracket groups, reconciliation |
 | `http/client.py` | `TradeStationHttpClient` -- OAuth 2.0 token management, all REST endpoints |
+| `dispatch.py` | the client classes the factories build: each command hook runs as its own task |
 | `streaming/client.py` | `TradeStationStreamClient` -- SSE with exponential-backoff reconnect |
 | `parsing/` | Pure functions: `data.py` (bars/ticks), `execution.py` (orders/fills), `instruments.py` (symbol -> Equity/Futures/Option) |
 | `providers.py` | `TradeStationInstrumentProvider` -- on-demand instrument loading (load-all not supported) |
@@ -81,6 +82,17 @@ The data client supports two modes configured via `use_streaming`:
   - Every reset path cancels the timer and the backfill: stream start, `_reconnected`, unsubscribe, `reconnect_bar_streams` and disconnect. A cancelled hold rolls the watermark back to the barrier, so the new connection's seed replays the parked bars.
   - A session break of at most 3 periods looks like a hole on bar types of 20 min or more (1-HOUR across CME's daily break: 1 period): one REST read per break per such bar type, `[BAR-BACKFILL-SKIP]`. Nothing is parked there, because the next bar closes after the read. The hold delays a later bar only on 1-3 minute bar types after a real hole (the design's cost).
 
+### NautilusTrader v2 rules
+
+- v2 runs a client's command hooks one at a time (FIFO). `dispatch.py` turns each into a supervised task; never await a broker call in a hook the node calls directly.
+- Cache orders are snapshots: re-read `self._cache.order(coid)` after every await.
+- No task, loop or network use in a constructor: `self._loop` is None until `_connect`.
+- Order events are built from ids by the keyword-only `generate_order_*` overrides; report hooks are `_generate_*` (leading underscore).
+- A `SubmitOrderList`'s legs come from `_command_orders`, in command order (payloads and answers pair by position).
+- `order_factory.bracket()` defaults to OUO exits, which are NOT a TradeStation group (legs go out singly): pass `contingency_type=ContingencyType.OCO`.
+- Startup reconciliation with a broker position and the day's fill reports adds synthetic EXTERNAL fills even with `filter_unclaimed_external_orders` (v1 did not); the net position is right (`test_live_node_v2.py`).
+- Commands cannot be constructed in Python: tests use `tests/v2_kit.py`. `test_live_node_v2.py` runs a real node offline (`TS_SLOW_TESTS=1` adds the 60 s case).
+
 ### Order groups
 
 - **OCO:** All orders have `ContingencyType.OCO` -> submitted as `"Type": "OCO"`
@@ -93,9 +105,9 @@ Tests use a `MockTradeStationHttpClient` (in `tests/mock_http_client.py`) that r
 
 For offline runs, deselect `tests/test_http_client.py::test_http_error_handling_401`. That test mocks the GET, but a 401 now triggers a forced OAuth refresh and its POST is unmocked. The dedicated `tests/test_auth_401_4107.py` tests exercise the refresh behavior with mocks.
 
-Core dependencies for the adapter: `nautilus_trader >= 1.200`, `httpx >= 0.27`, `pandas`.
+Core dependencies for the adapter: `nautilus_trader >= 2.0.0rc10` (v2 only), `httpx >= 0.27`, `pandas`.
 
-> **Test interpreter:** run `python3 -m pytest` with `/usr/bin/python3` and the `.[dev]` extras. OpenAPI-spec tests need the sibling strategies checkout. The consumer's NautilusTrader venv has a different httpx environment that has failed `tests/test_streaming.py::TestAuthErrorRefresh`.
+> **Test interpreter:** run `/nautilus/.venv/bin/python -m pytest` (Python 3.14, NautilusTrader v2, the adapter installed editable with `.[dev]`). OpenAPI-spec tests need the sibling strategies checkout and are skipped without it.
 
 ## Observability (June 2026)
 

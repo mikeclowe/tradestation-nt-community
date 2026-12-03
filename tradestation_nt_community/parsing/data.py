@@ -7,13 +7,13 @@ import time
 import pandas as pd
 
 from tradestation_nt_community.common.enums import TradeStationBarUnit
-from nautilus_trader.core.datetime import dt_to_unix_nanos
-from nautilus_trader.core.uuid import UUID4
-from nautilus_trader.model.data import Bar, BarSpecification, BarType, QuoteTick, TradeTick
-from nautilus_trader.model.enums import AggressorSide, BarAggregation
-from nautilus_trader.model.identifiers import InstrumentId, TradeId
-from nautilus_trader.model.instruments import Instrument
-from nautilus_trader.model.objects import Price, Quantity
+from tradestation_nt_community.types import dt_to_unix_nanos
+from nautilus_trader.core import UUID4
+from nautilus_trader.model import Bar, BarSpecification, BarType, QuoteTick, TradeTick
+from nautilus_trader.model import AggressorSide, BarAggregation
+from nautilus_trader.model import InstrumentId, TradeId
+from tradestation_nt_community.types import Instrument
+from nautilus_trader.model import Price, Quantity
 
 
 _log = logging.getLogger(__name__)

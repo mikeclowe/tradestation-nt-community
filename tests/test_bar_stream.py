@@ -12,7 +12,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pandas as pd
 import pytest
-from nautilus_trader.model.data import BarType
+from nautilus_trader.model import BarType
+from tests.v2_kit import RequestBars, UnsubscribeBars
 
 from tradestation_nt_community import data as data_mod
 from tradestation_nt_community.bar_gate import BarCloseGate, bar_end_ns
@@ -181,16 +182,16 @@ async def test_stream_requests_enough_history_to_fill_a_gap():
 async def test_request_bars_seeds_the_gate_from_the_last_closed_bar():
     bars = [types.SimpleNamespace(ts_event=1), types.SimpleNamespace(ts_event=2)]
     fake = types.SimpleNamespace(
-        _cache=types.SimpleNamespace(instrument=lambda iid: object()),
+        _ensure_instrument=AsyncMock(return_value=object()),
         _historical=types.SimpleNamespace(get_bars=AsyncMock(return_value=bars)),
-        _handle_bars=MagicMock(),
+        _respond_bars=MagicMock(),
         _bar_gates={},
         _log=MagicMock(),
     )
-    req = types.SimpleNamespace(bar_type=BT, start=None, end=None, limit=2, id="r", params={})
+    req = RequestBars(bar_type=BT, limit=2, request_id="r")
     await C._request_bars(fake, req)
     assert fake._bar_gates[BT].last_emitted_ns == 2
-    fake._handle_bars.assert_called_once()
+    fake._respond_bars.assert_called_once()
 
 
 async def test_poll_emits_only_closed_bars_after_the_seeding_poll(monkeypatch):
@@ -275,32 +276,31 @@ async def test_unparseable_event_never_reaches_the_gate():
 async def test_request_bars_answers_even_without_bars():
     """No history (API error or empty): answer anyway, or the requester waits forever."""
     fake = types.SimpleNamespace(
-        _cache=types.SimpleNamespace(instrument=lambda iid: object()),
+        _ensure_instrument=AsyncMock(return_value=object()),
         _historical=types.SimpleNamespace(get_bars=AsyncMock(return_value=[])),
-        _handle_bars=MagicMock(),
+        _respond_bars=MagicMock(),
         _bar_gates={},
         _log=MagicMock(),
     )
-    req = types.SimpleNamespace(bar_type=BT, start=None, end=None, limit=2, id="r", params={})
+    req = RequestBars(bar_type=BT, limit=2, request_id="r")
     await C._request_bars(fake, req)
-    fake._handle_bars.assert_called_once()
-    assert fake._handle_bars.call_args.args[1] == []
+    fake._respond_bars.assert_called_once()
+    assert fake._respond_bars.call_args.args[2] == []
     assert BT not in fake._bar_gates
 
 
 async def test_request_bars_answers_when_the_instrument_is_missing():
     fake = types.SimpleNamespace(
-        _cache=types.SimpleNamespace(instrument=lambda iid: None),
-        _instrument_provider=types.SimpleNamespace(load_async=AsyncMock()),
+        _ensure_instrument=AsyncMock(return_value=None),
         _historical=types.SimpleNamespace(get_bars=AsyncMock()),
-        _handle_bars=MagicMock(),
+        _respond_bars=MagicMock(),
         _bar_gates={},
         _log=MagicMock(),
     )
-    req = types.SimpleNamespace(bar_type=BT, start=None, end=None, limit=2, id="r", params={})
+    req = RequestBars(bar_type=BT, limit=2, request_id="r")
     await C._request_bars(fake, req)
-    fake._handle_bars.assert_called_once()
-    assert fake._handle_bars.call_args.args[1] == []
+    fake._respond_bars.assert_called_once()
+    assert fake._respond_bars.call_args.args[2] == []
     fake._historical.get_bars.assert_not_awaited()
 
 
@@ -800,7 +800,7 @@ async def test_unsubscribe_and_disconnect_cancel_timer_and_backfill():
         timer = fake.timers[0]
         fake._bar_subscriptions = {}
         if path == "unsubscribe":
-            await C._unsubscribe_bars(fake, types.SimpleNamespace(bar_type=BT))
+            await C._unsubscribe_bars(fake, UnsubscribeBars(bar_types=[BT]))
         else:
             fake._quote_subscriptions = {}
             fake._trade_subscriptions = {}
@@ -826,7 +826,7 @@ async def test_reconnect_bar_streams_cancels_timer_and_backfill():
     fake._stream_client = object()
     fake._client._ensure_authenticated = AsyncMock()
     fake._bar_subscriptions = {BT: asyncio.get_running_loop().create_task(REAL_SLEEP(3600))}
-    fake._cache = types.SimpleNamespace(instrument=lambda iid: None)
+    fake._instrument = lambda iid: None
     await C.reconnect_bar_streams(fake, stale_only=False)
     await REAL_SLEEP(0)
     assert timer.cancelled and task.cancelled() and fake._backfill_tasks == {}

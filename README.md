@@ -31,15 +31,17 @@ cd tradestation-nt-community
 pip install -e .
 ```
 
-Requires `nautilus_trader >= 1.200` and Python 3.11+.
+Requires NautilusTrader **v2** (`nautilus_trader >= 2.0.0rc10`) and Python 3.13 or 3.14. v2 is a
+pre-release: your project may need to allow pre-releases (`pip install --pre ...`). For
+NautilusTrader 1.x use commit 7974801 (version 0.1.0) of this adapter; v1 and v2 cannot share an environment.
 
 ## Quick Start
 
 ```python
 from tradestation_nt_community.config import TradeStationDataClientConfig
-from tradestation_nt_community.config import TradeStationExecClientConfig
-from tradestation_nt_community.factories import TradeStationLiveDataClientFactory
-from tradestation_nt_community.factories import TradeStationLiveExecClientFactory
+from tradestation_nt_community.config import TradeStationExecutionClientConfig
+from tradestation_nt_community.factories import TradeStationDataClientFactory
+from tradestation_nt_community.factories import TradeStationExecutionClientFactory
 
 data_config = TradeStationDataClientConfig(
     client_id="YOUR_CLIENT_ID",       # or set TRADESTATION_CLIENT_ID env var
@@ -51,7 +53,7 @@ data_config = TradeStationDataClientConfig(
     use_streaming=True,               # SSE streaming (recommended) vs HTTP polling
 )
 
-exec_config = TradeStationExecClientConfig(
+exec_config = TradeStationExecutionClientConfig(
     account_id="SIM12345F",
     client_id="YOUR_CLIENT_ID",
     client_secret="YOUR_SECRET",
@@ -61,16 +63,24 @@ exec_config = TradeStationExecClientConfig(
 )
 ```
 
-Register the factories with the NautilusTrader `TradingNodeConfig`:
+Register the factories with a `LiveNodeBuilder`:
 
 ```python
-from nautilus_trader.config import TradingNodeConfig
+from nautilus_trader.config import LiveNodeConfig
+from nautilus_trader.live import LiveNodeBuilder
+from nautilus_trader.model import TraderId
 
-config = TradingNodeConfig(
-    data_clients={"TRADESTATION": data_config},
-    exec_clients={"TRADESTATION": exec_config},
+node = (
+    LiveNodeBuilder.from_config("MY-NODE", LiveNodeConfig(trader_id=TraderId("TRADER-001")))
+    .add_data_client("TRADESTATION", TradeStationDataClientFactory, data_config)
+    .add_exec_client("TRADESTATION", TradeStationExecutionClientFactory, exec_config)
+    .build()
 )
 ```
+
+The 0.1.0 names (`TradeStationExecClientConfig`, `TradeStationLiveDataClientFactory`,
+`TradeStationLiveExecClientFactory`) still work as aliases. A misspelled config field raises
+`TypeError`.
 
 See `examples/` for complete runnable scripts.
 
@@ -133,9 +143,10 @@ export TRADESTATION_ACCOUNT_ID="your_account_id"
 tradestation_nt_community/
   config.py          -- Data + Execution client configs
   constants.py       -- TRADESTATION venue and client ID constants
-  data.py            -- LiveMarketDataClient (bar polling/streaming, quote/trade ticks)
-  execution.py       -- LiveExecutionClient (order submit/cancel/modify/reconcile)
-  factories.py       -- LiveDataClientFactory / LiveExecClientFactory
+  data.py            -- MarketDataClient (bar polling/streaming, quote/trade ticks)
+  dispatch.py        -- Runs each node command as its own task (v2 queues them FIFO)
+  execution.py       -- ExecutionClient (order submit/cancel/modify/reconcile)
+  factories.py       -- DataClientFactory / ExecutionClientFactory
   providers.py       -- InstrumentProvider (on-demand symbol loading)
   types.py           -- Instrument type union alias
   common/enums.py    -- TradeStationBarUnit, OrderStatus, OrderType, etc.

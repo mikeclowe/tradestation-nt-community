@@ -4,7 +4,7 @@ import time
 from unittest.mock import MagicMock
 
 import pytest
-from nautilus_trader.model.identifiers import ClientOrderId, VenueOrderId
+from nautilus_trader.model import ClientOrderId, VenueOrderId
 
 from tests.test_status_dispatch import _client, _poll, _sse
 from tradestation_nt_community.execution import TradeStationExecutionClient as C
@@ -104,7 +104,7 @@ def test_own_guard_unchanged_when_coid_cached():
 
 
 def test_unmapped_duration_debug_line_does_not_raise(caplog):
-    from nautilus_trader.model.enums import TimeInForce
+    from nautilus_trader.model import TimeInForce
     from tradestation_nt_community.parsing.execution import parse_time_in_force
     with caplog.at_level(logging.DEBUG):
         assert parse_time_in_force({"OrderID": "7", "Duration": "WEIRD"}) == TimeInForce.DAY

@@ -13,7 +13,7 @@ from tradestation_nt_community.bar_gate import bar_end_ns
 from tradestation_nt_community.bar_gate import ohlcv
 from tradestation_nt_community.common.enums import TradeStationBarUnit
 from tradestation_nt_community.config import BAR_RELEASE_MODES
-from tradestation_nt_community.constants import TRADESTATION_CLIENT_ID
+from tradestation_nt_community.config import TradeStationDataClientConfig
 from tradestation_nt_community.constants import TRADESTATION_VENUE
 from tradestation_nt_community.historical.client import TradeStationHistoricalClient
 from tradestation_nt_community.http.client import TradeStationHttpClient
@@ -22,27 +22,28 @@ from tradestation_nt_community.parsing.data import parse_bars  # noqa: F401
 from tradestation_nt_community.parsing.data import parse_quote_tick
 from tradestation_nt_community.parsing.data import parse_trade_tick
 from tradestation_nt_community.providers import TradeStationInstrumentProvider
-from nautilus_trader.cache.cache import Cache
-from nautilus_trader.common.component import LiveClock
-from nautilus_trader.common.component import MessageBus
-from nautilus_trader.core.uuid import UUID4
-from nautilus_trader.data.messages import RequestBars
-from nautilus_trader.data.messages import SubscribeBars
-from nautilus_trader.data.messages import SubscribeQuoteTicks
-from nautilus_trader.data.messages import SubscribeTradeTicks
-from nautilus_trader.data.messages import UnsubscribeBars
-from nautilus_trader.data.messages import UnsubscribeQuoteTicks
-from nautilus_trader.data.messages import UnsubscribeTradeTicks
-from nautilus_trader.live.data_client import LiveMarketDataClient
-from nautilus_trader.model.data import Bar
-from nautilus_trader.model.data import BarSpecification
-from nautilus_trader.model.data import BarType
-from nautilus_trader.model.data import QuoteTick
-from nautilus_trader.model.data import TradeTick
-from nautilus_trader.model.enums import BarAggregation
-from nautilus_trader.model.identifiers import ClientId
-from nautilus_trader.model.identifiers import InstrumentId
-from nautilus_trader.model.instruments import Instrument
+from nautilus_trader.common import Clock
+from nautilus_trader.common import Logger
+from nautilus_trader.core import UUID4
+from nautilus_trader.live import BarsResponse
+from nautilus_trader.live import ClientCache
+from nautilus_trader.live import InstrumentResponse
+from nautilus_trader.live import RequestBars
+from nautilus_trader.live import RequestInstrument
+from nautilus_trader.live import SubscribeBars
+from nautilus_trader.live import SubscribeInstrument
+from nautilus_trader.live import SubscribeQuotes
+from nautilus_trader.live import SubscribeTrades
+from nautilus_trader.live import UnsubscribeBars
+from nautilus_trader.live import UnsubscribeQuotes
+from nautilus_trader.live import UnsubscribeTrades
+from nautilus_trader.live.clients import MarketDataClient
+from nautilus_trader.model import Bar
+from nautilus_trader.model import BarSpecification
+from nautilus_trader.model import BarType
+from nautilus_trader.model import BarAggregation
+from nautilus_trader.model import InstrumentId
+from tradestation_nt_community.types import Instrument
 
 
 _BAR_AGG_SECS = {
@@ -255,22 +256,22 @@ def _bar_interval_secs(bar_type) -> int | None:
         return None
 
 
-class TradeStationDataClient(LiveMarketDataClient):
+class TradeStationDataClient(MarketDataClient):
     """
     Provide a data client for TradeStation.
 
     Parameters
     ----------
-    loop : asyncio.AbstractEventLoop
-        The event loop for the client.
+    name : str
+        The registered client name (becomes the client ID).
+    config : TradeStationDataClientConfig
+        The configuration for the client.
+    cache : ClientCache
+        The read-only view of the node's cache.
+    clock : Clock
+        The clock for the client.
     client : TradeStationHttpClient
         The TradeStation HTTP client.
-    msgbus : MessageBus
-        The message bus for the client.
-    cache : Cache
-        The cache for the client.
-    clock : LiveClock
-        The clock for the client.
     instrument_provider : TradeStationInstrumentProvider
         The instrument provider.
 
@@ -278,33 +279,36 @@ class TradeStationDataClient(LiveMarketDataClient):
 
     def __init__(
         self,
-        loop: asyncio.AbstractEventLoop,
+        *,
+        name: str,
+        config: TradeStationDataClientConfig,
+        cache: ClientCache,
+        clock: Clock,
         client: TradeStationHttpClient,
-        msgbus: MessageBus,
-        cache: Cache,
-        clock: LiveClock,
         instrument_provider: TradeStationInstrumentProvider,
-        instrument_ids: tuple[str, ...] = (),
-        use_streaming: bool = False,
-        streaming_reconnect_delay_secs: float = 5.0,
-        extended_hours: bool = False,
-        bar_release_mode: str = "off",
-        bar_timing_enabled: bool = False,
     ) -> None:
         super().__init__(
-            loop=loop,
-            client_id=ClientId(TRADESTATION_CLIENT_ID.value),
-            venue=TRADESTATION_VENUE,
-            msgbus=msgbus,
+            name=name,
+            config=config,
             cache=cache,
             clock=clock,
+            venue=TRADESTATION_VENUE,
             instrument_provider=instrument_provider,
         )
+        self._cache = cache
+        self._clock = clock
+        self._log = Logger(type(self).__name__)
+        self._instrument_provider = instrument_provider
+        use_streaming = config.use_streaming
+        streaming_reconnect_delay_secs = config.streaming_reconnect_delay_secs
+        extended_hours = config.extended_hours
+        bar_release_mode = config.bar_release_mode
+        bar_timing_enabled = config.bar_timing_enabled
 
         self._client = client
         self._historical = TradeStationHistoricalClient(http_client=client)
         self._update_instrument_interval = 60.0 * 60.0  # 1 hour
-        self._instrument_ids_to_load = instrument_ids
+        self._instrument_ids_to_load = config.instrument_ids
 
         # Streaming configuration
         self._use_streaming = use_streaming
@@ -358,6 +362,32 @@ class TradeStationDataClient(LiveMarketDataClient):
         self._quote_stream_wants_quotes: set[InstrumentId] = set()
         self._quote_stream_wants_trades: set[InstrumentId] = set()
 
+    @property
+    def _loop(self) -> asyncio.AbstractEventLoop:
+        """The node's event loop; bound at startup, None before ``_connect``."""
+        return self.loop
+
+    def _publish_instrument(self, instrument: Instrument) -> None:
+        """Queue an instrument for the core cache. The core applies it later, so
+        ``cache.instrument`` does not see it yet (see ``_instrument``)."""
+        self._handle_instrument(instrument)
+
+    def _instrument(self, instrument_id: InstrumentId) -> Instrument | None:
+        """The instrument from the core cache, else the provider (loaded, still queued)."""
+        return self._cache.instrument(instrument_id) or self._instrument_provider.find(
+            instrument_id
+        )
+
+    async def _ensure_instrument(self, instrument_id: InstrumentId) -> Instrument | None:
+        """Load the instrument if the core cache does not hold it, and publish it."""
+        instrument = self._cache.instrument(instrument_id)
+        if instrument is None:
+            await self._instrument_provider.load_async(instrument_id)
+            instrument = self._instrument_provider.find(instrument_id)
+            if instrument is not None:
+                self._publish_instrument(instrument)
+        return instrument
+
     async def _connect(self) -> None:
         self._log.info("Connecting to TradeStation...")
         # HTTP client is already authenticated in constructor
@@ -373,7 +403,7 @@ class TradeStationDataClient(LiveMarketDataClient):
             for inst_id in ids:
                 instrument = self._instrument_provider.find(inst_id)
                 if instrument:
-                    self._cache.add_instrument(instrument)
+                    self._publish_instrument(instrument)
                     loaded += 1
                 else:
                     self._log.warning(f"Could not pre-load instrument: {inst_id}")
@@ -418,26 +448,18 @@ class TradeStationDataClient(LiveMarketDataClient):
 
     # -- SUBSCRIPTIONS --------------------------------------------------------
 
-    async def _subscribe_instrument(self, command) -> None:
-        """Subscribe to instrument updates (loads instrument if not in cache)."""
-        instrument_id = command.instrument_id
-        try:
-            # Load instrument if not in cache
-            if instrument_id not in self._cache.instrument_ids():
-                await self._instrument_provider.load_async(instrument_id)
-
-                # Get instrument from provider and add to cache
-                instrument = self._instrument_provider.find(instrument_id)
-                if instrument:
-                    self._cache.add_instrument(instrument)
-                    self._handle_data(instrument)
+    async def _subscribe_instrument(self, command: SubscribeInstrument) -> None:
+        """Subscribe to instrument updates (loads instruments not in the cache)."""
+        for instrument_id in command.instrument_ids:
+            try:
+                if self._cache.instrument(instrument_id) is not None:
+                    self._log.info(f"Instrument already in cache: {instrument_id}")
+                elif await self._ensure_instrument(instrument_id) is not None:
                     self._log.info(f"Loaded and subscribed to instrument: {instrument_id}")
                 else:
                     self._log.error(f"Failed to load instrument: {instrument_id}")
-            else:
-                self._log.info(f"Instrument already in cache: {instrument_id}")
-        except Exception as e:
-            self._log.error(f"Error subscribing to instrument {instrument_id}: {e}")
+            except Exception as e:
+                self._log.error(f"Error subscribing to instrument {instrument_id}: {e}")
 
     async def _unsubscribe_instrument(self, command) -> None:
         """Unsubscribe from instrument updates."""
@@ -453,7 +475,13 @@ class TradeStationDataClient(LiveMarketDataClient):
         When streaming is not enabled, falls back to HTTP polling every 60s
         (MINUTE) or 300s (HOUR/DAY).
         """
-        bar_type = command.bar_type
+        for bar_type in command.bar_types:
+            try:
+                await TradeStationDataClient._subscribe_bar_type(self, bar_type)
+            except Exception as e:  # noqa: BLE001 - one member never stops the rest
+                self._log.error(f"Error subscribing to {bar_type}: {e}")
+
+    async def _subscribe_bar_type(self, bar_type: BarType) -> None:
         if bar_type in self._bar_subscriptions:
             self._log.warning(f"Already subscribed to {bar_type}")
             return
@@ -468,13 +496,10 @@ class TradeStationDataClient(LiveMarketDataClient):
         symbol = bar_type.instrument_id.symbol.value
 
         # Ensure instrument is in cache (needed for price precision in _parse_bars)
-        if bar_type.instrument_id not in self._cache.instrument_ids():
-            await self._instrument_provider.load_async(bar_type.instrument_id)
-            instrument = self._instrument_provider.find(bar_type.instrument_id)
-            if instrument:
-                self._cache.add_instrument(instrument)
-
-        instrument = self._cache.instrument(bar_type.instrument_id)
+        instrument = await self._ensure_instrument(bar_type.instrument_id)
+        if bar_type in self._bar_subscriptions:  # a concurrent subscribe won the load race
+            self._log.warning(f"Already subscribed to {bar_type}")
+            return
         if not instrument:
             self._log.error(
                 f"Cannot subscribe to {bar_type}: instrument not found for "
@@ -534,7 +559,7 @@ class TradeStationDataClient(LiveMarketDataClient):
         try:
             # When extended_hours is enabled and the instrument is an equity,
             # use USEQPreAndPost to receive pre-market and after-hours bars.
-            from nautilus_trader.model.instruments import Equity
+            from nautilus_trader.model import Equity
             session_tpl = (
                 "USEQPreAndPost"
                 if self._extended_hours and isinstance(instrument, Equity)
@@ -1009,7 +1034,13 @@ class TradeStationDataClient(LiveMarketDataClient):
 
     async def _unsubscribe_bars(self, command: UnsubscribeBars) -> None:
         """Cancel the bar polling/streaming task for this bar type."""
-        bar_type = command.bar_type
+        for bar_type in command.bar_types:
+            try:
+                await TradeStationDataClient._unsubscribe_bar_type(self, bar_type)
+            except Exception as e:  # noqa: BLE001 - one member never stops the rest
+                self._log.error(f"Error unsubscribing from {bar_type}: {e}")
+
+    async def _unsubscribe_bar_type(self, bar_type: BarType) -> None:
         task = self._bar_subscriptions.pop(bar_type, None)
         _cancel_bar_jobs(self, bar_type)
         getattr(self, "_release_fired", {}).pop(bar_type, None)
@@ -1096,8 +1127,7 @@ class TradeStationDataClient(LiveMarketDataClient):
 
             self._last_bar_ts.pop(bar_type, None)
 
-            from nautilus_trader.model.data import BarSpecification
-            from nautilus_trader.model.enums import BarAggregation
+            from nautilus_trader.model import BarAggregation
             spec = bar_type.spec
             symbol = bar_type.instrument_id.symbol.value
             if spec.aggregation == BarAggregation.HOUR:
@@ -1110,7 +1140,7 @@ class TradeStationDataClient(LiveMarketDataClient):
                 interval = str(spec.step)
                 unit = TradeStationBarUnit.MINUTE
 
-            instrument = self._cache.instrument(bar_type.instrument_id)
+            instrument = self._instrument(bar_type.instrument_id)
             if not instrument:
                 self._log.warning(f"Cannot reconnect {bar_type}: instrument not in cache")
                 continue
@@ -1126,11 +1156,17 @@ class TradeStationDataClient(LiveMarketDataClient):
 
     # -- QUOTE / TRADE TICK SUBSCRIPTIONS (shared multiplexer) -----------------
 
-    async def _subscribe_quote_ticks(self, command: SubscribeQuoteTicks) -> None:
-        instrument_id = command.instrument_id
+    async def _subscribe_quotes(self, command: SubscribeQuotes) -> None:
+        for instrument_id in command.instrument_ids:
+            try:
+                await TradeStationDataClient._subscribe_quotes_for(self, instrument_id)
+            except Exception as e:  # noqa: BLE001 - one member never stops the rest
+                self._log.error(f"Error in subscribe quotes for {instrument_id}: {e}")
+
+    async def _subscribe_quotes_for(self, instrument_id: InstrumentId) -> None:
         if instrument_id in self._quote_subscriptions:
             return
-        instrument = self._cache.instrument(instrument_id)
+        instrument = self._instrument(instrument_id)
         if not instrument:
             self._log.error(
                 f"Cannot subscribe to quote ticks for {instrument_id}: "
@@ -1147,8 +1183,14 @@ class TradeStationDataClient(LiveMarketDataClient):
             mode = "polling every 1s"
         self._log.info(f"Subscribed to quote ticks for {instrument_id} ({mode})")
 
-    async def _unsubscribe_quote_ticks(self, command: UnsubscribeQuoteTicks) -> None:
-        instrument_id = command.instrument_id
+    async def _unsubscribe_quotes(self, command: UnsubscribeQuotes) -> None:
+        for instrument_id in command.instrument_ids:
+            try:
+                await TradeStationDataClient._unsubscribe_quotes_for(self, instrument_id)
+            except Exception as e:  # noqa: BLE001 - one member never stops the rest
+                self._log.error(f"Error in unsubscribe quotes for {instrument_id}: {e}")
+
+    async def _unsubscribe_quotes_for(self, instrument_id: InstrumentId) -> None:
         # Polling mode: cancel the dedicated task
         task = self._quote_subscriptions.pop(instrument_id, None)
         if task:
@@ -1163,11 +1205,17 @@ class TradeStationDataClient(LiveMarketDataClient):
         self._last_quote.pop(instrument_id, None)
         self._log.info(f"Unsubscribed from quote ticks for {instrument_id}")
 
-    async def _subscribe_trade_ticks(self, command: SubscribeTradeTicks) -> None:
-        instrument_id = command.instrument_id
+    async def _subscribe_trades(self, command: SubscribeTrades) -> None:
+        for instrument_id in command.instrument_ids:
+            try:
+                await TradeStationDataClient._subscribe_trades_for(self, instrument_id)
+            except Exception as e:  # noqa: BLE001 - one member never stops the rest
+                self._log.error(f"Error in subscribe trades for {instrument_id}: {e}")
+
+    async def _subscribe_trades_for(self, instrument_id: InstrumentId) -> None:
         if instrument_id in self._trade_subscriptions:
             return
-        instrument = self._cache.instrument(instrument_id)
+        instrument = self._instrument(instrument_id)
         if not instrument:
             self._log.error(
                 f"Cannot subscribe to trade ticks for {instrument_id}: "
@@ -1184,8 +1232,14 @@ class TradeStationDataClient(LiveMarketDataClient):
             mode = "polling every 1s"
         self._log.info(f"Subscribed to trade ticks for {instrument_id} ({mode})")
 
-    async def _unsubscribe_trade_ticks(self, command: UnsubscribeTradeTicks) -> None:
-        instrument_id = command.instrument_id
+    async def _unsubscribe_trades(self, command: UnsubscribeTrades) -> None:
+        for instrument_id in command.instrument_ids:
+            try:
+                await TradeStationDataClient._unsubscribe_trades_for(self, instrument_id)
+            except Exception as e:  # noqa: BLE001 - one member never stops the rest
+                self._log.error(f"Error in unsubscribe trades for {instrument_id}: {e}")
+
+    async def _unsubscribe_trades_for(self, instrument_id: InstrumentId) -> None:
         # Polling mode: cancel the dedicated task
         task = self._trade_subscriptions.pop(instrument_id, None)
         if task:
@@ -1323,38 +1377,29 @@ class TradeStationDataClient(LiveMarketDataClient):
 
     # -- REQUESTS -------------------------------------------------------------
 
-    async def _request_instrument(
-        self,
-        instrument_id: InstrumentId,
-        correlation_id: UUID4,
-        start: pd.Timestamp | None = None,
-        end: pd.Timestamp | None = None,
-    ) -> None:
-        # Load instrument if not in cache
-        if instrument_id not in self._cache.instrument_ids():
-            await self._instrument_provider.load_async(instrument_id)
-
-            # Get instrument from provider and add to cache
-            instrument = self._instrument_provider.find(instrument_id)
-            if instrument:
-                self._cache.add_instrument(instrument)
-
-        # Get from cache
-        instrument = self._cache.instrument(instrument_id)
-
-        if instrument:
-            self._handle_data(instrument)
-        else:
-            self._log.error(f"Failed to load instrument: {instrument_id}")
+    async def _request_instrument(self, request: RequestInstrument) -> None:
+        instrument = await self._ensure_instrument(request.instrument_id)
+        if instrument is None:
+            # Raise: v2 completes the request with this message as its failure reason.
+            raise RuntimeError(f"Failed to load instrument: {request.instrument_id}")
+        self._handle_response(
+            InstrumentResponse(
+                client_id=self.client_id,
+                instrument_id=request.instrument_id,
+                data=instrument,
+                correlation_id=request.request_id,
+                ts_init=self._clock.timestamp_ns(),
+                start=request.start_ns,
+                end=request.end_ns,
+                params=request.params,
+            )
+        )
 
     async def _request_bars(self, request: RequestBars) -> None:
-        bar_type = request.bar_type
+        bar_type = request.bar_type  # raises on a multi-member request (one series per answer)
 
-        # Ensure instrument is in cache so the historical client can parse prices
-        instrument = self._cache.instrument(bar_type.instrument_id)
-        if not instrument:
-            await self._instrument_provider.load_async(bar_type.instrument_id)
-            instrument = self._cache.instrument(bar_type.instrument_id)
+        # Ensure the instrument is loaded so the historical client can parse prices
+        instrument = await self._ensure_instrument(bar_type.instrument_id)
 
         if not instrument:
             self._log.error(
@@ -1362,9 +1407,7 @@ class TradeStationDataClient(LiveMarketDataClient):
             )
             # Answer anyway: without a response NT never calls the requester's callback
             # (the runner's warm-up would wait for a live bar) - LESSONS §207 follow-ups.
-            self._handle_bars(
-                bar_type, [], request.id, request.start, request.end, request.params,
-            )
+            self._respond_bars(request, bar_type, [])
             return
 
         start_ts = pd.Timestamp(request.start) if request.start is not None else None
@@ -1373,7 +1416,7 @@ class TradeStationDataClient(LiveMarketDataClient):
             bar_type=bar_type,
             instrument=instrument,
             start=start_ts,
-            limit=request.limit,
+            limit=request.limit or 0,  # v2: None = no limit
         )
 
         if bars:
@@ -1389,13 +1432,20 @@ class TradeStationDataClient(LiveMarketDataClient):
             )
             bars = []
 
-        self._handle_bars(
-            bar_type,
-            bars,
-            request.id,
-            request.start,
-            request.end,
-            request.params,
+        self._respond_bars(request, bar_type, bars)
+
+    def _respond_bars(self, request: RequestBars, bar_type: BarType, bars: list[Bar]) -> None:
+        self._handle_response(
+            BarsResponse(
+                client_id=self.client_id,
+                bar_type=bar_type,
+                data=bars,
+                correlation_id=request.request_id,
+                ts_init=self._clock.timestamp_ns(),
+                start=request.start_ns,
+                end=request.end_ns,
+                params=request.params,
+            )
         )
 
     # -- HELPERS --------------------------------------------------------------

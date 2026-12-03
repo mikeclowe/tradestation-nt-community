@@ -260,7 +260,7 @@ class TestReconnectRefreshesTokenFirst:
             _client=types.SimpleNamespace(_ensure_authenticated=AsyncMock()),
             _bar_subscriptions={},
             _last_bar_ts={},
-            _cache=types.SimpleNamespace(instrument=lambda iid: None),
+            _instrument=lambda iid: None,
             _log=MagicMock(),
             _loop=asyncio.get_event_loop(),
         )

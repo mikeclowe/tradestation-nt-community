@@ -65,7 +65,7 @@ async def test_ambiguous_group_reject_reasons_carry_the_marker():
     from tradestation_nt_community import SUBMIT_AMBIGUOUS_REASON_PREFIX
     stub, cmd = _group_stub([False, False])
     stub._client.place_order_group = AsyncMock(side_effect=httpx.ReadTimeout("t"))
-    await TradeStationExecutionClient._submit_order_group(stub, cmd, "OCO", [{}, {}])
+    await TradeStationExecutionClient._submit_order_group(stub, cmd, "OCO", [{}, {}], cmd.order_list.orders)
     reasons = [c.kwargs["reason"] for c in stub.generate_order_rejected.call_args_list]
     assert len(reasons) == 2
     assert all(r.startswith(SUBMIT_AMBIGUOUS_REASON_PREFIX) for r in reasons), reasons

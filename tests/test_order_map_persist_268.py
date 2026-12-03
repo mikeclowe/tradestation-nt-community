@@ -36,5 +36,5 @@ async def test_group_persists_once_before_accepts():
     events = []
     stub._persist_order_map.side_effect = lambda: events.append("persist")
     stub.generate_order_accepted.side_effect = lambda **k: events.append("accept")
-    await C._submit_order_group(stub, cmd, "OCO", [{}, {}])
+    await C._submit_order_group(stub, cmd, "OCO", [{}, {}], cmd.order_list.orders)
     assert events == ["persist", "accept", "accept"]

@@ -17,9 +17,9 @@ from tradestation_nt_community.parsing.data import (
     bar_spec_to_ts_params,
     parse_bars,
 )
-from nautilus_trader.model.data import Bar, BarSpecification, BarType
-from nautilus_trader.model.enums import BarAggregation
-from nautilus_trader.model.instruments import Instrument
+from nautilus_trader.model import Bar, BarSpecification, BarType
+from nautilus_trader.model import BarAggregation
+from tradestation_nt_community.types import Instrument
 
 
 _log = logging.getLogger(__name__)

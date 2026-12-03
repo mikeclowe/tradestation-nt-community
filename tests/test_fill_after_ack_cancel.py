@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock
 
-from nautilus_trader.model.identifiers import VenueOrderId
+from nautilus_trader.model import VenueOrderId
 
 from tests.test_inflight_and_partials import COID, TS_ID, _fills, _m, ts_order
 from tradestation_nt_community.execution import TradeStationExecutionClient as C

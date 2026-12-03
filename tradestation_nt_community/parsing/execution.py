@@ -7,16 +7,17 @@ from typing import Any
 
 import pandas as pd
 
-from nautilus_trader.core.datetime import dt_to_unix_nanos
-from nautilus_trader.core.uuid import UUID4
-from nautilus_trader.execution.reports import FillReport, OrderStatusReport
-from nautilus_trader.model.currencies import USD
-from nautilus_trader.model.enums import ContingencyType, LiquiditySide, OrderSide, OrderStatus, OrderType, TimeInForce, TriggerType
-from nautilus_trader.model.identifiers import AccountId, ClientOrderId, InstrumentId, TradeId, VenueOrderId
-from nautilus_trader.model.objects import Currency, Money, Price, Quantity
-from nautilus_trader.model.orders import LimitOrder, MarketOrder, Order, StopLimitOrder, StopMarketOrder
+from tradestation_nt_community.types import dt_to_unix_nanos
+from nautilus_trader.core import UUID4
+from nautilus_trader.model import FillReport, OrderStatusReport
+from tradestation_nt_community.types import USD
+from nautilus_trader.model import ContingencyType, LiquiditySide, OrderSide, OrderStatus, OrderType, TimeInForce, TriggerType
+from nautilus_trader.model import AccountId, ClientOrderId, InstrumentId, TradeId, VenueOrderId
+from nautilus_trader.model import Money, Price, Quantity
+from nautilus_trader.model import LimitOrder, MarketOrder, StopLimitOrder, StopMarketOrder
 
 from tradestation_nt_community.common import order_status as _st
+from tradestation_nt_community.types import Order
 
 
 _log = logging.getLogger(__name__)

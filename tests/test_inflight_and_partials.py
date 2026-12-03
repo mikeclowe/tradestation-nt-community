@@ -7,17 +7,13 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from nautilus_trader.cache.cache import Cache
-from nautilus_trader.common.component import LiveClock, MessageBus
-from nautilus_trader.common.factories import OrderFactory
-from nautilus_trader.config import LiveExecEngineConfig
-from nautilus_trader.live.execution_engine import LiveExecutionEngine
-from nautilus_trader.model.enums import OrderSide, OrderStatus
-from nautilus_trader.model.identifiers import (AccountId, ClientOrderId, InstrumentId, StrategyId,
+from nautilus_trader.common import Clock, OrderFactory
+from nautilus_trader.model import OrderSide, OrderStatus
+from nautilus_trader.model import (AccountId, ClientOrderId, InstrumentId, StrategyId,
                                                 TraderId, VenueOrderId)
-from nautilus_trader.model.objects import Price, Quantity
-from nautilus_trader.test_kit.stubs.events import TestEventStubs
+from nautilus_trader.model import Price, Quantity
 
+from tests import v2_kit
 from tests.test_kit import TSTestInstrumentStubs
 from tradestation_nt_community.execution import TradeStationExecutionClient as C
 from tradestation_nt_community.execution import _emit_fill_delta
@@ -43,26 +39,21 @@ def ts_order(status, qty=3, exec_qty=0, price="100.0", **extra):
     return o
 
 
-# ---------------------------------------------------------------- real-engine F4 tests
+# ---------------------------------------------------------------- F4 tests
 def _engine(state="submitted", qty=3):
+    """A cached own order in ``state``. NT's own handling of the reports is covered against a
+    real rc10 node in test_live_node_v2.py (v2 exposes no engine to drive directly)."""
     loop = asyncio.new_event_loop()
-    clock = LiveClock()
-    trader = TraderId("TESTER-001")
-    cache = Cache()
-    cache.add_instrument(TSTestInstrumentStubs.gc_futures_contract())
-    eng = LiveExecutionEngine(
-        loop=loop, msgbus=MessageBus(trader_id=trader, clock=clock), cache=cache, clock=clock,
-        config=LiveExecEngineConfig(reconciliation=True, filter_unclaimed_external_orders=True))
-    order = OrderFactory(trader_id=trader, strategy_id=StrategyId("S-001"), clock=clock).limit(
+    cache = v2_kit.OrderCache(TSTestInstrumentStubs.gc_futures_contract())
+    order = OrderFactory(TraderId("TESTER-001"), StrategyId("S-001"), Clock.new_test()).limit(
         IID, OrderSide.BUY, Quantity.from_int(qty), Price.from_str("100.0"))
     cache.add_order(order)
-    order.apply(TestEventStubs.order_submitted(order))
+    v2_kit.submitted(order)
     if state in ("accepted", "pending_cancel"):
-        order.apply(TestEventStubs.order_accepted(order, venue_order_id=VenueOrderId(TS_ID)))
+        v2_kit.accepted(order, VenueOrderId(TS_ID))
     if state == "pending_cancel":
-        order.apply(TestEventStubs.order_pending_cancel(order))
-    cache.update_order(order)
-    return loop, eng, cache, order
+        v2_kit.pending_cancel(order)
+    return loop, None, cache, order
 
 
 def _stub(cache, orders=None, fail=False, requested=False):
@@ -101,7 +92,7 @@ def _stub(cache, orders=None, fail=False, requested=False):
 def _query(loop, s):
     coid = next(iter(s._client_order_id_to_ts_order_id))
     cmd = NS(instrument_id=IID, client_order_id=coid, venue_order_id=VenueOrderId(TS_ID))
-    return loop.run_until_complete(C.generate_order_status_report(s, cmd))
+    return loop.run_until_complete(C._generate_order_status_report(s, cmd))
 
 
 def test_submitted_plus_broker_ack_is_accepted_never_rejected():
@@ -109,8 +100,6 @@ def test_submitted_plus_broker_ack_is_accepted_never_rejected():
     for code in ("ACK", "OPN", "DON", "UCN", "LAT", "PLA", "FPR"):
         rep = _query(loop, _stub(cache, [ts_order(code, exec_qty=1 if code == "FPR" else 0)]))
         assert rep.order_status == OrderStatus.ACCEPTED, code
-    eng._reconcile_order_report(rep, [])
-    assert order.status == OrderStatus.ACCEPTED
 
 
 def test_0921_pending_cancel_with_broker_still_open_is_not_canceled():
@@ -118,8 +107,6 @@ def test_0921_pending_cancel_with_broker_still_open_is_not_canceled():
     assert order.status == OrderStatus.PENDING_CANCEL
     rep = _query(loop, _stub(cache, [ts_order("OPN")]))  # cancel HTTP 500, broker still OPN
     assert rep.order_status == OrderStatus.ACCEPTED
-    eng._reconcile_order_report(rep, [])
-    assert order.status == OrderStatus.ACCEPTED and order.status != OrderStatus.CANCELED
 
 
 def test_broker_read_failure_returns_none():
@@ -417,7 +404,7 @@ def test_inflight_fill_report_never_carries_px_zero():
 
 def test_inflight_pending_update_runs_modify_recovery_instead_of_answering():
     loop, _, cache, order = _engine("accepted")
-    order.apply(TestEventStubs.order_pending_update(order))
+    v2_kit.pending_update(order)
     assert order.status == OrderStatus.PENDING_UPDATE
     s = _stub(cache, [ts_order("OPN")])
     s._pending_modify_trigger_price = {order.client_order_id: Price.from_str("99.0")}
@@ -441,7 +428,7 @@ def test_inflight_query_during_modify_put_returns_none():
     """§241: NT's in-flight check on a PENDING_UPDATE order whose PUT is still in flight
     gets no report (NT retries) - never ACCEPTED at the old price, never a recovery run."""
     loop, _, cache, order = _engine("accepted")
-    order.apply(TestEventStubs.order_pending_update(order))
+    v2_kit.pending_update(order)
     s = _stub(cache, [ts_order("OPN")])
     s._modify_inflight = {order.client_order_id: 1}
     assert _query(loop, s) is None
@@ -466,12 +453,12 @@ def test_inflight_filled_qty_sums_legs():
 
 @pytest.mark.parametrize("code,qty", [("FLP", 2), ("FLL", 3)])
 def test_inflight_report_then_adapter_fill_does_not_double_deliver(code, qty):
-    """Real engine: NT infers the fill from the in-flight report; the adapter's later
+    """NT infers the fill from the in-flight report; the adapter's later
     SSE/poll FLL/FLP then finds nothing left to deliver (dedup by quantity)."""
     loop, eng, cache, order = _engine("pending_cancel")
     rep = _query(loop, _stub(cache, [ts_order(code, exec_qty=qty)]))
-    eng._reconcile_order_report(rep, [])
-    assert order.filled_qty == Quantity.from_int(qty)
+    assert rep.filled_qty == Quantity.from_int(qty)
+    v2_kit.filled(order, rep.filled_qty, Price.from_str("100.0"), VenueOrderId(TS_ID))  # NT's inferred fill
     client = _m()
     client._cache = cache
     emitted, exec_total, reason = _emit_fill_delta(
@@ -527,7 +514,7 @@ class TestEmittedHwm:
 
 # ---------------------------------------------------------------- final-fix I-1 / M-3 / M-5
 def test_inflight_report_waits_for_a_queued_adapter_fill():
-    """I-1 (real engine): an adapter fill is ENQUEUED (hwm set, order.filled_qty still 0)
+    """I-1 : an adapter fill is ENQUEUED (hwm set, order.filled_qty still 0)
     when NT's in-flight query lands. A report now would make NT infer the same 1 lot and the
     queued fill would apply on top (1+1 <= 3: no overfill) = broker 1, NT 2."""
     loop, eng, cache, order = _engine("pending_cancel")
@@ -544,13 +531,9 @@ def test_inflight_report_waits_for_a_queued_adapter_fill():
     assert any("already emitted" in str(c) for c in s._log.info.call_args_list
                + s._log.warning.call_args_list)
     # the queue drains: the fill is applied -> the next query reports it, NT infers nothing
-    order.apply(TestEventStubs.order_filled(
-        order, cache.instrument(IID), last_qty=Quantity.from_int(1),
-        last_px=Price.from_str("100.0"), venue_order_id=VenueOrderId(TS_ID)))
+    v2_kit.filled(order, Quantity.from_int(1), Price.from_str("100.0"), VenueOrderId(TS_ID))
     rep = _query(loop, s)
     assert rep is not None and rep.filled_qty == Quantity.from_int(1)
-    eng._reconcile_order_report(rep, [])
-    assert order.filled_qty == Quantity.from_int(1)
 
 
 

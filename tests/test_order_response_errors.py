@@ -122,7 +122,7 @@ async def test_group_partial_cancels_landed_legs_and_rejects_every_leg():
     stub._client.place_order_group = AsyncMock(
         side_effect=OrderGroupPartialException("leg 2 rejected", ["90"])
     )
-    await C._submit_order_group(stub, cmd, "OCO", [{}, {}])
+    await C._submit_order_group(stub, cmd, "OCO", [{}, {}], cmd.order_list.orders)
     stub._client.cancel_order.assert_awaited_once_with("90")
     assert stub.generate_order_rejected.call_count == 2
     stub.generate_order_accepted.assert_not_called()
@@ -154,7 +154,7 @@ async def test_group_partial_rejects_a_leg_missing_from_the_cache():
     stub._cache.order.side_effect = lambda coid: None
     stub._client.place_order_group = AsyncMock(
         side_effect=OrderGroupPartialException("leg 2 rejected", ["90"], body={"Orders": []}))
-    await C._submit_order_group(stub, cmd, "OCO", [{}, {}])
+    await C._submit_order_group(stub, cmd, "OCO", [{}, {}], cmd.order_list.orders)
     stub._client.cancel_order.assert_awaited_once_with("90")
     assert stub.generate_order_rejected.call_count == 2
 
@@ -163,7 +163,7 @@ async def test_group_partial_error_log_carries_the_body():
     stub, cmd = _group_stub([False, False])
     stub._client.place_order_group = AsyncMock(side_effect=OrderGroupPartialException(
         "leg 2 rejected", ["90"], body={"Orders": [{"OrderID": "90"}]}))
-    await C._submit_order_group(stub, cmd, "OCO", [{}, {}])
+    await C._submit_order_group(stub, cmd, "OCO", [{}, {}], cmd.order_list.orders)
     logged = [str(c.args[0]) for c in stub._log.error.call_args_list if "[GROUP-PARTIAL]" in str(c.args[0])]
     assert logged and '"OrderID": "90"' in logged[0]
 
@@ -175,7 +175,7 @@ async def test_late_accept_still_skips_uncached_legs():
     closed = MagicMock()
     closed.is_closed = True
     stub._cache.order.side_effect = lambda coid: {"O-0": closed}.get(coid)   # O-1 uncached
-    await C._submit_order_group(stub, cmd, "OCO", [{}, {}])
+    await C._submit_order_group(stub, cmd, "OCO", [{}, {}], cmd.order_list.orders)
     assert stub.generate_order_rejected.call_count == 0
 
 
@@ -185,7 +185,7 @@ async def test_group_partial_unserialisable_body_still_cancels_and_rejects():
     stub, cmd = _group_stub([False, False])
     stub._client.place_order_group = AsyncMock(side_effect=OrderGroupPartialException(
         "leg 2 rejected", ["90"], body={"Orders": [{"OrderID": "90", "x": object()}]}))
-    await C._submit_order_group(stub, cmd, "OCO", [{}, {}])
+    await C._submit_order_group(stub, cmd, "OCO", [{}, {}], cmd.order_list.orders)
     stub._client.cancel_order.assert_awaited_once_with("90")
     assert stub.generate_order_rejected.call_count == 2
     stub.generate_order_accepted.assert_not_called()

@@ -5,7 +5,7 @@ import json
 import time
 from unittest.mock import MagicMock
 
-from nautilus_trader.model.identifiers import ClientOrderId
+from nautilus_trader.model import ClientOrderId
 
 from tradestation_nt_community.execution import TradeStationExecutionClient as C
 

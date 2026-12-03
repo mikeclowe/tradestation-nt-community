@@ -19,8 +19,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from nautilus_trader.model.identifiers import ClientOrderId, VenueOrderId
-from nautilus_trader.model.objects import Price, Quantity
+from nautilus_trader.model import ClientOrderId, VenueOrderId
+from nautilus_trader.model import Price, Quantity
 
 
 # ---------------------------------------------------------------------------

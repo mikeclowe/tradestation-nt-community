@@ -6,11 +6,11 @@ import asyncio
 from tradestation_nt_community.constants import TRADESTATION_VENUE
 from tradestation_nt_community.http.client import TradeStationHttpClient
 from tradestation_nt_community.parsing.instruments import parse_instrument
-from nautilus_trader.common.providers import InstrumentProvider
-from nautilus_trader.model.identifiers import InstrumentId
-from nautilus_trader.model.instruments import Equity
-from nautilus_trader.model.instruments import FuturesContract
-from nautilus_trader.model.instruments import OptionContract
+from nautilus_trader.live import InstrumentProvider
+from nautilus_trader.model import InstrumentId
+from nautilus_trader.model import Equity
+from nautilus_trader.model import FuturesContract
+from nautilus_trader.model import OptionContract
 
 
 class TradeStationInstrumentProvider(InstrumentProvider):

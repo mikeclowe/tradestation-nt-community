@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from nautilus_trader.model.orders import Order
+from tradestation_nt_community.types import Order
 
 
 def order_attribution(order: Order) -> dict[str, Any]:
